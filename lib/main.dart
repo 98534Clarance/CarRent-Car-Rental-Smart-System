@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'models/user_profile.dart';
 import 'repositories/session_repository.dart';
 import 'services/app_startup.dart';
+import 'services/safe_error_diagnostic.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_dashboard_screen.dart';
@@ -171,18 +172,7 @@ class _AuthGateState extends State<AuthGate> {
           await userProfileRepository.getById(userId).timeout(_profileTimeout);
     } catch (error) {
       // Temporary diagnostic; exception messages may contain sensitive data.
-      if (kDebugMode) {
-        if (error is PostgrestException) {
-          final code = error.code;
-          final validCode = code != null &&
-              RegExp(r'^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$').hasMatch(code);
-          debugPrint(
-            'PROFILE VERIFICATION ERROR: ${validCode ? code : 'code unavailable'}',
-          );
-        } else {
-          debugPrint('PROFILE VERIFICATION ERROR: ${error.runtimeType}');
-        }
-      }
+      if (kDebugMode) debugPrint(safeProfileVerificationDiagnostic(error));
       rethrow;
     }
 
