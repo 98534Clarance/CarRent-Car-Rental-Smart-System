@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../main.dart';
+
+import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../repositories/auth_repository.dart';
+import '../repositories/user_profile_repository.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -10,17 +15,78 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  UserRole _role = UserRole.owner;
-  final _emailController = TextEditingController(text: 'steeve@blackmamba.com');
-  final _passwordController = TextEditingController(text: '••••••••••');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
 
-  void _selectRole(UserRole role) {
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  Future<void> _signIn() async {
     setState(() {
-      _role = role;
-      _emailController.text = role == UserRole.owner
-          ? 'steeve@blackmamba.com'
-          : 'akmal.runner@blackmamba.com';
+      _isLoading = true;
+      _errorMessage = null;
     });
+
+    try {
+      final authRepository = context.read<AuthRepository>();
+      final userProfileRepository = context.read<UserProfileRepository>();
+      final response = await authRepository.signIn(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+
+      final user = response.user;
+      if (user == null) {
+        throw Exception('Login failed.');
+      }
+
+      final profile = await userProfileRepository.getById(user.id);
+
+      if (profile == null || !profile.isActive) {
+        await authRepository.signOut();
+
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Account not found or inactive. Contact the owner.';
+          });
+        }
+        return;
+      }
+
+      final role = switch (profile.role) {
+        'owner' => UserRole.owner,
+        'runner' => UserRole.runner,
+        _ => null,
+      };
+
+      if (role == null) {
+        await authRepository.signOut();
+
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Invalid account role. Contact the owner.';
+          });
+        }
+        return;
+      }
+
+      if (!mounted) return;
+
+      // AuthGate will detect the new Supabase session
+      // and navigate to the dashboard.
+    } on AuthException catch (error) {
+      if (mounted) {
+        setState(() => _errorMessage = error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Unable to sign in. Please try again.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   @override
@@ -117,28 +183,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Role preview (BR-05)',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF44545F),
+              if (_errorMessage != null) ...[
+                Text(
+                  _errorMessage!,
+                  style: const TextStyle(color: Colors.red),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE7ECEE),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Row(
-                  children: [
-                    _roleTab('Owner', UserRole.owner),
-                    _roleTab('Runner', UserRole.runner),
-                  ],
-                ),
-              ),
+                const SizedBox(height: 12),
+              ],
               const SizedBox(height: 24),
               SizedBox(
                 width: double.infinity,
@@ -151,18 +202,23 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(25),
                     ),
                   ),
-                  onPressed: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => MainNavigationShell(initialRole: _role),
-                      ),
-                    );
-                  },
-                  child: const Text(
-                    'Sign in',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
+                  onPressed: _isLoading ? null : _signIn,
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Sign in',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -171,31 +227,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: TextStyle(fontSize: 13, color: AppColors.textSub),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _roleTab(String label, UserRole role) {
-    final selected = _role == role;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => _selectRole(role),
-        child: Container(
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppColors.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.textSub,
-            ),
           ),
         ),
       ),

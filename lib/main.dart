@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'models/user_profile.dart';
 import 'repositories/session_repository.dart';
 import 'services/app_startup.dart';
 import 'theme/app_theme.dart';
@@ -8,9 +12,13 @@ import 'screens/login_screen.dart';
 import 'screens/home_dashboard_screen.dart';
 import 'screens/vehicle_list_detail_screen.dart';
 import 'screens/add_edit_vehicle_screen.dart';
+import 'screens/create_runner_screen.dart';
 import 'screens/booking_calendar_screen.dart';
 import 'screens/scan_customer_screen.dart';
 import 'screens/handover_log_screen.dart';
+import 'repositories/auth_repository.dart';
+import 'repositories/create_runner_repository.dart';
+import 'repositories/user_profile_repository.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +44,18 @@ class AppStartupGate extends StatelessWidget {
           Provider<SessionRepository>(
             create: (context) =>
                 SupabaseSessionRepository(context.read<SupabaseClient>().auth),
+          ),
+          Provider<AuthRepository>(
+            create: (context) =>
+                SupabaseAuthRepository(context.read<SupabaseClient>().auth),
+          ),
+          Provider<UserProfileRepository>(
+            create: (context) =>
+                SupabaseUserProfileRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<CreateRunnerRepository>(
+            create: (context) =>
+                CreateRunnerRepository(context.read<SupabaseClient>()),
           ),
         ],
         child: const CarRentApp(),
@@ -63,7 +83,181 @@ class CarRentApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return const AuthGate();
+  }
+}
+
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  static const _profileTimeout = Duration(seconds: 20);
+
+  StreamSubscription<Session?>? _subscription;
+
+  Session? _session;
+  Future<UserProfile?>? _profileFuture;
+  bool _initialized = false;
+  bool _profileInvalid = false;
+  bool _signingOut = false;
+  bool _signOutFailed = false;
+  int _sessionGeneration = 0;
+  int _profileRequest = 0;
+  int _signOutRequest = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    if (_initialized) return;
+    _initialized = true;
+
+    final sessionRepository = context.read<SessionRepository>();
+
+    _updateSession(sessionRepository.currentSession);
+
+    _subscription = sessionRepository.sessionChanges.listen(
+      (session) {
+        final current = sessionRepository.currentSession;
+        if (session?.accessToken != current?.accessToken) return;
+        _updateSession(current);
+      },
+    );
+  }
+
+  void _updateSession(Session? session) {
+    if (!mounted && _initialized) return;
+
+    final userChanged = _session?.user.id != session?.user.id;
+    final replacesInvalidSession = session != null &&
+        _profileInvalid &&
+        _session?.accessToken != session.accessToken;
+    if (!userChanged &&
+        session != null &&
+        _profileInvalid &&
+        !replacesInvalidSession) {
+      return;
+    }
+
+    setState(() {
+      if (userChanged || replacesInvalidSession) {
+        _sessionGeneration++;
+        _profileInvalid = false;
+        if (session != null) {
+          _signOutRequest++;
+          _signingOut = false;
+          _signOutFailed = false;
+        }
+      }
+      final request = ++_profileRequest;
+      _session = session;
+      _profileFuture =
+          session == null ? null : _loadProfile(session.user.id, request);
+      // FutureBuilder displays errors, but it may subscribe after the next frame.
+      _profileFuture?.ignore();
+    });
+  }
+
+  Future<UserProfile?> _loadProfile(String userId, int request) async {
+    final userProfileRepository = context.read<UserProfileRepository>();
+    final authRepository = context.read<AuthRepository>();
+    final UserProfile? profile;
+    try {
+      profile =
+          await userProfileRepository.getById(userId).timeout(_profileTimeout);
+    } catch (error) {
+      // Temporary diagnostic; exception messages may contain sensitive data.
+      if (kDebugMode) {
+        if (error is PostgrestException) {
+          final code = error.code;
+          final validCode = code != null &&
+              RegExp(r'^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$').hasMatch(code);
+          debugPrint(
+            'PROFILE VERIFICATION ERROR: ${validCode ? code : 'code unavailable'}',
+          );
+        } else {
+          debugPrint('PROFILE VERIFICATION ERROR: ${error.runtimeType}');
+        }
+      }
+      rethrow;
+    }
+
+    if (!mounted ||
+        request != _profileRequest ||
+        _session?.accessToken !=
+            context.read<SessionRepository>().currentSession?.accessToken) {
+      return null;
+    }
+
+    final validRole = profile?.role == 'owner' || profile?.role == 'runner';
+
+    if (profile == null || !profile.isActive || !validRole) {
+      setState(() => _profileInvalid = true);
+      await _signOut(authRepository);
+      return null;
+    }
+
+    return profile;
+  }
+
+  Future<void> _signOut(AuthRepository authRepository) async {
+    final current = context.read<SessionRepository>().currentSession;
+    if (current?.accessToken != _session?.accessToken) {
+      _updateSession(current);
+      return;
+    }
+
+    final request = ++_signOutRequest;
+    setState(() {
+      _signingOut = true;
+      _signOutFailed = false;
+      _profileInvalid = true;
+      _profileRequest++;
+    });
+
+    try {
+      await authRepository.signOut();
+      if (!mounted || request != _signOutRequest) return;
+      final latest = context.read<SessionRepository>().currentSession;
+      if (latest != null) {
+        _updateSession(latest);
+        if (request != _signOutRequest) return;
+        throw StateError('Sign-out did not clear the session.');
+      }
+      if (_session != null) _updateSession(null);
+      setState(() => _signingOut = false);
+    } catch (error) {
+      if (!mounted || request != _signOutRequest) return;
+      if (kDebugMode) {
+        debugPrint('SIGN-OUT ERROR: ${error.runtimeType}');
+      }
+      final latest = context.read<SessionRepository>().currentSession;
+      if (latest != null && latest.accessToken != current?.accessToken) {
+        _updateSession(latest);
+        return;
+      }
+      if (latest == null && _session != null) _updateSession(null);
+      setState(() {
+        _signingOut = false;
+        _signOutFailed = true;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  Widget _buildApp(Widget home, String accessState, {bool verifying = false}) {
     return MaterialApp(
+      // Discard protected routes when the identity or verified role changes.
+      key: ValueKey((_sessionGeneration, accessState)),
       title: 'CarRent — Black Mamba Enterprise',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -72,14 +266,159 @@ class CarRentApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary),
         useMaterial3: true,
       ),
-      home: const LoginScreen(),
+      builder: (context, child) => Stack(
+        children: [
+          Offstage(
+            offstage: verifying,
+            child: ExcludeFocus(excluding: verifying, child: child!),
+          ),
+          if (verifying)
+            const ColoredBox(
+              color: AppColors.bgSurface,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      ),
+      home: home,
     );
+  }
+
+  Widget _loginScreen() {
+    return Provider<AuthRepository>(
+      create: (_) => _LoginAuthRepository(
+        context.read<AuthRepository>(),
+        context.read<SessionRepository>(),
+      ),
+      child: const LoginScreen(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_signingOut) {
+      return _buildApp(
+        const Scaffold(body: Center(child: CircularProgressIndicator())),
+        'signing-out',
+      );
+    }
+    if (_signOutFailed) {
+      return _buildApp(
+        Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                    'Unable to sign out. Please contact the administrator.'),
+                ElevatedButton(
+                  onPressed: _session == null
+                      ? () => setState(() => _signOutFailed = false)
+                      : () => _signOut(context.read<AuthRepository>()),
+                  child: Text(_session == null ? 'Return to login' : 'Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        'sign-out-error',
+      );
+    }
+    if (_session == null) {
+      return _buildApp(_loginScreen(), 'login');
+    }
+
+    return FutureBuilder<UserProfile?>(
+      key: ValueKey(_sessionGeneration),
+      future: _profileFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done &&
+            (snapshot.data == null || _profileInvalid)) {
+          return _buildApp(
+            const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            ),
+            'loading',
+          );
+        }
+
+        if (snapshot.hasError) {
+          return _buildApp(
+            Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Unable to verify your account.'),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () async {
+                        await _signOut(context.read<AuthRepository>());
+                      },
+                      child: const Text('Return to login'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            'error',
+          );
+        }
+
+        final profile = snapshot.data;
+
+        if (profile == null) {
+          return _buildApp(_loginScreen(), 'login');
+        }
+
+        final role = profile.role == 'owner' ? UserRole.owner : UserRole.runner;
+
+        return _buildApp(
+          MainNavigationShell(
+            initialRole: role,
+            onLogout: () => _signOut(context.read<AuthRepository>()),
+          ),
+          profile.role,
+          verifying: snapshot.connectionState != ConnectionState.done,
+        );
+      },
+    );
+  }
+}
+
+class _LoginAuthRepository implements AuthRepository {
+  _LoginAuthRepository(this._delegate, this._sessions);
+
+  final AuthRepository _delegate;
+  final SessionRepository _sessions;
+  Session? _loginSession;
+
+  @override
+  Future<AuthResponse> signIn({
+    required String email,
+    required String password,
+  }) async {
+    final response = await _delegate.signIn(email: email, password: password);
+    _loginSession = response.session;
+    return response;
+  }
+
+  @override
+  Future<void> signOut() {
+    if (_loginSession == null ||
+        _loginSession!.accessToken != _sessions.currentSession?.accessToken) {
+      throw StateError('The login session has changed.');
+    }
+    return _delegate.signOut();
   }
 }
 
 class MainNavigationShell extends StatefulWidget {
   final UserRole initialRole;
-  const MainNavigationShell({super.key, required this.initialRole});
+  final Future<void> Function()? onLogout;
+  const MainNavigationShell(
+      {super.key, required this.initialRole, this.onLogout});
 
   @override
   State<MainNavigationShell> createState() => _MainNavigationShellState();
@@ -87,7 +426,7 @@ class MainNavigationShell extends StatefulWidget {
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
   int _tabIndex = 0;
-  late UserRole _role;
+  late final UserRole _role;
 
   final List<Vehicle> _vehicles = [
     Vehicle(
@@ -167,6 +506,22 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _role = widget.initialRole;
   }
 
+  Future<void> _logout() async {
+    final authRepository = context.read<AuthRepository>();
+
+    try {
+      await (widget.onLogout?.call() ?? authRepository.signOut());
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to sign out. Please try again.'),
+        ),
+      );
+    }
+  }
+
   Future<void> _openAddOrEditVehicle([Vehicle? existing]) async {
     final result = await Navigator.push<Vehicle>(
       context,
@@ -193,11 +548,13 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         role: _role,
         vehicles: _vehicles,
         bookings: _bookings,
-        onToggleRole: () => setState(() {
-          _role = _role == UserRole.owner ? UserRole.runner : UserRole.owner;
-        }),
+        onLogout: _logout,
         onNavigateTab: (idx) => setState(() => _tabIndex = idx),
         onOpenAddVehicle: () => _openAddOrEditVehicle(),
+        onOpenCreateRunner: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const CreateRunnerScreen()),
+        ),
       ),
       VehicleListDetailScreen(
         role: _role,
