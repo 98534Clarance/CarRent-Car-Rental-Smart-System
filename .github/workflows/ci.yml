@@ -18,6 +18,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.10
+
+      - name: Check Edge Function formatting
+        run: deno fmt --check supabase/functions/create-runner
+
+      - name: Test Runner authorization
+        run: deno test --no-check supabase/functions/create-runner/authorization_test.ts
+
+      - name: Type-check Runner Edge Function
+        run: deno check --frozen --config supabase/functions/create-runner/deno.json supabase/functions/create-runner/index.ts
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
