@@ -1,17 +1,29 @@
-# carrent_car_rental_smart_system
+# CarRent Smart System
 
-A new Flutter project.
+## Local configuration
 
-## Getting Started
+Install dependencies with `flutter pub get`. Obtain the Supabase project URL
+and anonymous or publishable client key from the team. In PowerShell, set
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` as environment variables, then run:
 
-This project is a starting point for a Flutter application.
+```powershell
+$env:SUPABASE_URL = '<project-url>'
+$env:SUPABASE_ANON_KEY = '<anonymous-or-publishable-client-key>'
+flutter run --dart-define="SUPABASE_URL=$env:SUPABASE_URL" --dart-define="SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY"
+```
 
-A few resources to get you started if this is your first Flutter project:
+The URL must use HTTPS, except for a local Supabase endpoint on localhost.
+Missing or invalid values stop startup with a configuration message. Flutter
+embeds these values in the application: the anonymous/publishable key is public
+and must be protected by Supabase RLS. Never use a service-role or secret key
+in the app, and never commit credentials or secret-bearing `.env` files.
+Key validation checks its format and role, not whether the project accepts it.
+Gemini credentials must remain server-side.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+`AppStartup` initializes Supabase once and exposes startup state with Provider.
+It exposes loading while initialization is pending, the client on success, and
+a user-facing error on failure. New application-level state should follow the
+same loading/success/error convention and propagate repository failures.
+The session repository is a boundary for future authentication work; the
+existing login and feature screens remain prototypes and are not connected to
+Supabase. Do not query the database directly from widgets.

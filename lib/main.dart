@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'repositories/session_repository.dart';
+import 'services/app_startup.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_dashboard_screen.dart';
@@ -9,7 +13,49 @@ import 'screens/scan_customer_screen.dart';
 import 'screens/handover_log_screen.dart';
 
 void main() {
-  runApp(const CarRentApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => AppStartup()..start(),
+      child: const AppStartupGate(),
+    ),
+  );
+}
+
+class AppStartupGate extends StatelessWidget {
+  const AppStartupGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final startup = context.watch<AppStartup>();
+    final client = startup.client;
+    if (client != null) {
+      return MultiProvider(
+        providers: [
+          Provider<SupabaseClient>.value(value: client),
+          Provider<SessionRepository>(
+            create: (context) =>
+                SupabaseSessionRepository(context.read<SupabaseClient>().auth),
+          ),
+        ],
+        child: const CarRentApp(),
+      );
+    }
+
+    return MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: startup.errorMessage == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child:
+                      Text(startup.errorMessage!, textAlign: TextAlign.center),
+                ),
+        ),
+      ),
+    );
+  }
 }
 
 class CarRentApp extends StatelessWidget {
