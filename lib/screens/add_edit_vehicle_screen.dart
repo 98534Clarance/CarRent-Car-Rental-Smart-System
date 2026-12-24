@@ -41,25 +41,23 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
     _modelCtrl = TextEditingController(text: v?.model ?? '');
     _yearCtrl = TextEditingController(text: v?.year.toString() ?? '2024');
     _colorCtrl = TextEditingController(text: v?.color ?? 'Silver');
-    _rateCtrl = TextEditingController(
-        text: v != null ? v.dailyRate.toStringAsFixed(0) : '130');
+    _rateCtrl =
+        TextEditingController(text: v?.dailyRate?.toStringAsFixed(0) ?? '130');
     _mileageCtrl =
         TextEditingController(text: v?.currentMileage.toString() ?? '0');
     _status = v?.status ?? 'available';
-    
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     final vehicle = Vehicle(
-      id: widget.existingVehicle?.id ??
-          DateTime.now().millisecondsSinceEpoch.toString(),
+      id: widget.existingVehicle?.id,
       plateNumber: _plateCtrl.text.trim().toUpperCase(),
       brand: _brandCtrl.text.trim(),
       model: _modelCtrl.text.trim(),
       year: int.tryParse(_yearCtrl.text.trim()) ?? 2024,
       color: _colorCtrl.text.trim(),
-      dailyRate: double.tryParse(_rateCtrl.text.trim()) ?? 100.0,
+      dailyRate: double.parse(_rateCtrl.text.trim()),
       currentMileage: int.tryParse(_mileageCtrl.text.trim()) ?? 0,
       status: _status,
     );
@@ -170,11 +168,11 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
   }
 
   Widget _inputField(
-  String label,
-  TextEditingController controller, {
-  String? hint,
-  TextInputType keyboardType = TextInputType.text,
-  bool numeric = false,
+    String label,
+    TextEditingController controller, {
+    String? hint,
+    TextInputType keyboardType = TextInputType.text,
+    bool numeric = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,6 +195,12 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
             if (numeric && t.isNotEmpty) {
               final n = num.tryParse(t);
               if (n == null || n < 0) return 'Enter a valid number';
+            }
+            if (label.startsWith('Year') && int.tryParse(t) == null) {
+              return 'Enter a whole year';
+            }
+            if (label.startsWith('Mileage') && int.tryParse(t) == null) {
+              return 'Enter whole kilometres';
             }
             return null;
           },

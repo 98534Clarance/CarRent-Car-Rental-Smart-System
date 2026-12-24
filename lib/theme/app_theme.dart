@@ -29,27 +29,45 @@ class AppColors {
 }
 
 class Vehicle {
-  final String id;
-  String plateNumber;
-  String brand;
-  String model;
-  int year;
-  String color;
-  double dailyRate;
-  int currentMileage;
-  String status; // 'available', 'rented', 'maintenance', 'retired'
+  final String? id;
+  final String plateNumber;
+  final String brand;
+  final String model;
+  final int year;
+  final String color;
+  // Runner-safe rows deliberately do not contain a rate.
+  final double? dailyRate;
+  final int currentMileage;
+  final String status; // 'available', 'rented', 'maintenance', 'retired'
 
-  Vehicle({
-    required this.id,
+  const Vehicle({
+    this.id,
     required this.plateNumber,
     required this.brand,
     required this.model,
     required this.year,
     required this.color,
-    required this.dailyRate,
+    this.dailyRate,
     required this.currentMileage,
     required this.status,
   });
+
+  factory Vehicle.fromDatabaseRow(
+    Map<String, dynamic> row, {
+    required bool includeRate,
+  }) {
+    return Vehicle(
+      id: row['id'] as String,
+      plateNumber: row['plate_number'] as String,
+      brand: row['brand'] as String,
+      model: row['model'] as String,
+      year: (row['year'] as num).toInt(),
+      color: (row['color'] as String?) ?? '',
+      dailyRate: includeRate ? (row['daily_rate'] as num).toDouble() : null,
+      currentMileage: (row['current_mileage'] as num).toInt(),
+      status: row['status'] as String,
+    );
+  }
 }
 
 class BookingItem {

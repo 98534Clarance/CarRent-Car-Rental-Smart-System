@@ -93,21 +93,31 @@ class _VehicleListDetailScreenState extends State<VehicleListDetailScreen> {
                 _filterChip('Rented', 'rented'),
                 const SizedBox(width: 8),
                 _filterChip('Maintenance', 'maintenance'),
-                const SizedBox(width: 8,),
+                const SizedBox(
+                  width: 8,
+                ),
                 _filterChip('Retired', 'retired')
               ],
             ),
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: ListView.separated(
-              itemCount: filtered.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final v = filtered[index];
-                return _vehicleCard(v, isOwner);
-              },
-            ),
+            child: filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      widget.vehicles.isEmpty
+                          ? 'No vehicles have been added yet.'
+                          : 'No vehicles match this filter.',
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final v = filtered[index];
+                      return _vehicleCard(v, isOwner);
+                    },
+                  ),
           ),
         ],
       ),
@@ -143,7 +153,7 @@ class _VehicleListDetailScreenState extends State<VehicleListDetailScreen> {
       barColor = AppColors.accentAmber;
       pillBg = AppColors.maintAmberBg;
       pillText = AppColors.maintAmberText;
-    }else if (v.status == 'retired') {
+    } else if (v.status == 'retired') {
       barColor = AppColors.textSub;
       pillBg = const Color(0xFFE7ECEE);
       pillText = AppColors.textSub;
@@ -219,14 +229,15 @@ class _VehicleListDetailScreenState extends State<VehicleListDetailScreen> {
                             style: const TextStyle(
                                 fontSize: 13, color: AppColors.textSub),
                           ),
-                          Text(
-                            'RM ${v.dailyRate.toStringAsFixed(0)} / day',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                          if (isOwner && v.dailyRate != null)
+                            Text(
+                              'RM ${v.dailyRate!.toStringAsFixed(0)} / day',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ],
@@ -270,8 +281,9 @@ class _VehicleListDetailScreenState extends State<VehicleListDetailScreen> {
               style: const TextStyle(fontSize: 15, color: AppColors.textSub),
             ),
             const Divider(height: 24),
-            _detailRow(
-                'Daily Rental Rate', 'RM ${v.dailyRate.toStringAsFixed(2)}'),
+            if (isOwner && v.dailyRate != null)
+              _detailRow(
+                  'Daily Rental Rate', 'RM ${v.dailyRate!.toStringAsFixed(2)}'),
             _detailRow('Current Mileage', '${v.currentMileage} km'),
             _detailRow('Access Control',
                 isOwner ? 'Owner Full CRUD' : 'Runner Read-Only'),
@@ -303,9 +315,9 @@ class _VehicleListDetailScreenState extends State<VehicleListDetailScreen> {
                       ),
                       onPressed: () {
                         Navigator.pop(context);
-                        widget.onDeleteVehicle(v.id);
+                        widget.onDeleteVehicle(v.id!);
                       },
-                      child: const Text('Delete'),
+                      child: const Text('Retire'),
                     ),
                   ),
                 ],

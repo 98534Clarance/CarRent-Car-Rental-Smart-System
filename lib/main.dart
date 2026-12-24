@@ -20,6 +20,7 @@ import 'screens/handover_log_screen.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/create_runner_repository.dart';
 import 'repositories/user_profile_repository.dart';
+import 'repositories/vehicle_repository.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +58,10 @@ class AppStartupGate extends StatelessWidget {
           Provider<CreateRunnerRepository>(
             create: (context) =>
                 CreateRunnerRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<VehicleRepository>(
+            create: (context) =>
+                SupabaseVehicleRepository(context.read<SupabaseClient>()),
           ),
         ],
         child: const CarRentApp(),
@@ -424,52 +429,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   int _tabIndex = 0;
   late final UserRole _role;
 
-  final List<Vehicle> _vehicles = [
-    Vehicle(
-      id: '1',
-      plateNumber: 'QAA 1111',
-      brand: 'Perodua',
-      model: 'Myvi 1.5 AV',
-      year: 2023,
-      color: 'Granite Grey',
-      dailyRate: 120,
-      currentMileage: 31420,
-      status: 'available',
-    ),
-    Vehicle(
-      id: '2',
-      plateNumber: 'QAA 2222',
-      brand: 'Honda',
-      model: 'City RS',
-      year: 2022,
-      color: 'Platinum White',
-      dailyRate: 180,
-      currentMileage: 48905,
-      status: 'rented',
-    ),
-    Vehicle(
-      id: '3',
-      plateNumber: 'QAA 3333',
-      brand: 'Toyota',
-      model: 'Vios 1.5G',
-      year: 2020,
-      color: 'Attitude Black',
-      dailyRate: 170,
-      currentMileage: 76310,
-      status: 'maintenance',
-    ),
-    Vehicle(
-      id: '4',
-      plateNumber: 'QAA 4444',
-      brand: 'Perodua',
-      model: 'Axia SE',
-      year: 2024,
-      color: 'Coral Blue',
-      dailyRate: 100,
-      currentMileage: 12080,
-      status: 'available',
-    ),
-  ];
+  List<Vehicle> _vehicles = const [];
+  bool _vehiclesLoading = true;
+  String? _vehiclesError;
 
   final List<BookingItem> _bookings = [
     BookingItem(
@@ -500,6 +462,28 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   void initState() {
     super.initState();
     _role = widget.initialRole;
+    _loadVehicles();
+  }
+
+  Future<void> _loadVehicles() async {
+    try {
+      final vehicles =
+          await context.read<VehicleRepository>().listForRole(_role);
+      if (!mounted) return;
+      setState(() {
+        _vehicles = vehicles;
+        _vehiclesLoading = false;
+        _vehiclesError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _vehiclesLoading = false;
+        _vehiclesError = error is VehicleRepositoryException
+            ? error.message
+            : 'Could not load vehicles. Try again.';
+      });
+    }
   }
 
   Future<void> _logout() async {
@@ -519,21 +503,51 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   }
 
   Future<void> _openAddOrEditVehicle([Vehicle? existing]) async {
+    final vehicleRepository = context.read<VehicleRepository>();
     final result = await Navigator.push<Vehicle>(
       context,
       MaterialPageRoute(
         builder: (_) => AddEditVehicleScreen(existingVehicle: existing),
       ),
     );
-    if (result != null) {
+    if (result == null) return;
+    try {
+      final saved = await vehicleRepository.saveOwnerVehicle(result);
+      if (!mounted) return;
       setState(() {
-        final idx = _vehicles.indexWhere((v) => v.id == result.id);
+        final idx = _vehicles.indexWhere((vehicle) => vehicle.id == saved.id);
         if (idx >= 0) {
-          _vehicles[idx] = result;
+          _vehicles[idx] = saved;
         } else {
-          _vehicles.insert(0, result);
+          _vehicles.insert(0, saved);
         }
       });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error is VehicleRepositoryException
+              ? error.message
+              : 'Could not save this vehicle. Try again.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _retireVehicle(String id) async {
+    try {
+      await context.read<VehicleRepository>().retireOwnerVehicle(id);
+      if (!mounted) return;
+      await _loadVehicles();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error is VehicleRepositoryException
+              ? error.message
+              : 'Could not retire this vehicle. Try again.'),
+        ),
+      );
     }
   }
 
@@ -557,20 +571,56 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         vehicles: _vehicles,
         onAddVehicle: () => _openAddOrEditVehicle(),
         onEditVehicle: (v) => _openAddOrEditVehicle(v),
-        onDeleteVehicle: (id) =>
-            setState(() => _vehicles.removeWhere((v) => v.id == id)),
+        onDeleteVehicle: _retireVehicle,
       ),
-      BookingCalendarScreen(
-        bookings: _bookings,
-        vehicles: _vehicles,
-        onAddBooking: (b) => setState(() => _bookings.insert(0, b)),
-      ),
+      _role == UserRole.owner
+          ? _vehiclesLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _vehiclesError != null
+                  ? Center(
+                      child: Text(_vehiclesError!, textAlign: TextAlign.center),
+                    )
+                  : _vehicles.isEmpty
+                      ? const Center(
+                          child:
+                              Text('Add a vehicle before creating bookings.'),
+                        )
+                      : BookingCalendarScreen(
+                          bookings: _bookings,
+                          vehicles: _vehicles,
+                          onAddBooking: (b) =>
+                              setState(() => _bookings.insert(0, b)),
+                        )
+          : const Center(
+              child: Text('Runner schedules are shown in the Handover tab.'),
+            ),
       const ScanCustomerScreen(),
       const HandoverLogScreen(),
     ];
 
     return Scaffold(
-      body: SafeArea(child: pages[_tabIndex]),
+      body: SafeArea(
+        child: _tabIndex == 1 && _vehiclesLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _tabIndex == 1 && _vehiclesError != null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_vehiclesError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: () {
+                            setState(() => _vehiclesLoading = true);
+                            _loadVehicles();
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                : pages[_tabIndex],
+      ),
       bottomNavigationBar: NavigationBar(
         backgroundColor: Colors.white,
         indicatorColor: AppColors.navPill,

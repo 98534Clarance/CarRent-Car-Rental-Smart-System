@@ -4,29 +4,28 @@ Updated: 24 December 2026
 
 | Item | Details |
 |---|---|
-| Current stage | Stage 2 – Backend security and database |
-| Current Issue | #6 – Database Schema and RLS Least-Privilege Compliance (reopened after the M3 audit found BR-05 / NFR-07 gaps) |
-| Current branch | `feature/6-rls-least-privilege` |
-| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; active-profile role checks; initial Owner bootstrap instructions |
-| Current implementation | Forward-only migration 004 narrows Runner table access and adds safe schedule views; 38 pgTAP authorization checks run in local Supabase CI |
-| Commit | `95696a8` RLS implementation; `28fe23d` pgTAP harness correction |
-| Pull Request | [#20](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/20), open and ready for review |
-| Tests | Flutter 53 passed locally; Deno 12 passed locally; GitHub Actions run #27 passed the Supabase 38-test suite, Deno checks, Flutter analysis/tests, and Android debug build. |
+| Current stage | Stage 3 – Fleet management |
+| Current Issue | #21 – M3: Connect fleet management screens to Supabase persistence |
+| Current branch | `feature/21-fleet-persistence` |
+| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; Issue #6 closed after eidraky approval and passing CI. |
+| Current implementation | Owner fleet reads/writes use `public.vehicles`; Runner fleet reads use `public.runner_vehicles`; fleet UI uses persisted rows and supports retiring vehicles. |
+| Pull Request | [#22](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/22), open and awaiting review |
+| Tests | Full Flutter suite: 60 passed. `flutter analyze --no-fatal-infos` exited 0 with 14 infos (12 Material import deprecations and 2 const suggestions in tests). Four mocked PostgREST repository tests passed. |
 | Coverage | Not measured |
-| CI/CD | PR #19 run #24 passed. PR #20 run #26 exposed pgTAP harness errors; runs #27 and #28 passed all required checks. |
-| Review | eidraky has been requested to review PR #20; review is pending |
-| Remaining defects | The current policies allow Runners to read sensitive customer data and broad bookings/users/handovers, and to update vehicle and booking rows beyond BR-05. Fleet, booking and handover screens remain prototype data and are not connected to Supabase. |
-| Blockers | No production Supabase project was used; RLS behavior is verified against a fresh local Supabase stack in CI. |
-| Next stage | Complete and review Issue #6, then proceed to Stage 3 Fleet Management |
+| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #31 is in progress. |
+| Review | PR #22 review requested from LeGamerr and eidraky. |
+| Remaining defects | Booking, customer scan and handover flows still use prototype data or local-only state. Runner schedule integration remains outstanding. |
+| Blockers | No production Supabase project is configured in this workspace; the existing RLS suite runs against a fresh local Supabase stack in CI. |
+| Next stage | Complete and review Issue #21, then proceed to the next M3 requirement. |
 
-## M3 RLS audit findings
+## M3 RLS audit findings (resolved by PR #20)
 
 - SRS BR-05 and NFR-07 require backend rejection of Runner access to customer IC/licence details, booking totals and deposits, staff management, and Owner-only vehicle rates.
 - Migration 002 grants Runners broad row access to all customer, user, booking and handover records. Row-level policies do not hide sensitive columns.
 - Runner vehicle updates are not limited to status and mileage, and Runner booking updates allow assigned and unassigned rows with broad column changes.
 - Migration 003 correctly makes `get_my_role()` return null for inactive profiles; migration 004 must preserve that behavior.
 
-This report records observed results only. Issue #6 remains in progress until the SQL authorization suite, Flutter checks and CI pass and the linked PR is reviewed and merged.
+Issue #6 was closed after PR #20 merged on 24 December 2026. eidraky approved the change, and CI runs #27 and #28 passed the SQL authorization suite, Flutter checks and Android debug build.
 
 ## CI failure record
 
