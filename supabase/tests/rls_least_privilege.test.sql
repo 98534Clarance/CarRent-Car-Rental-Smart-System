@@ -199,6 +199,7 @@ select ok(not has_table_privilege('anon', 'public.runner_booking_schedule', 'sel
 select throws_ok(
   $$insert into public.customers (full_name, ic_or_passport, license_number, license_expiry, phone) values ('Anonymous', 'TEST-ANON', 'TEST-ANON-LIC', date '2030-01-01', '+60120000000')$$,
   '42501',
+  'new row violates row-level security policy for table "customers"',
   'anonymous cannot create customer records'
 );
 
@@ -236,18 +237,27 @@ select is((select count(*)::integer from public.handovers), 1, 'Runner sees only
 select throws_ok(
   $$update public.users set role = 'owner' where id = '10000000-0000-0000-0000-000000000002'$$,
   '42501',
+  'new row violates row-level security policy for table "users"',
   'Runner cannot assign self the Owner role'
 );
 select throws_ok(
   $$update public.users set is_active = false where id = '10000000-0000-0000-0000-000000000002'$$,
   '42501',
+  'new row violates row-level security policy for table "users"',
   'Runner cannot change their own active status'
 );
-select is((with changed as (update public.vehicles set daily_rate = 1 returning 1) select count(*)::integer from changed), 0, 'Runner cannot update vehicle fields');
-select is((with changed as (update public.bookings set total_price = 1 returning 1) select count(*)::integer from changed), 0, 'Runner cannot update bookings');
+with changed as (
+  update public.vehicles set daily_rate = 1 returning 1
+)
+select is((select count(*)::integer from changed), 0, 'Runner cannot update vehicle fields');
+with changed as (
+  update public.bookings set total_price = 1 returning 1
+)
+select is((select count(*)::integer from changed), 0, 'Runner cannot update bookings');
 select throws_ok(
   $$insert into public.bookings (customer_id, vehicle_id, pickup_datetime, return_datetime, total_price) values ('20000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', now() + interval '5 days', now() + interval '6 days', 100)$$,
   '42501',
+  'new row violates row-level security policy for table "bookings"',
   'Runner cannot create bookings'
 );
 select lives_ok(
@@ -257,10 +267,17 @@ select lives_ok(
 select throws_ok(
   $$insert into public.handovers (booking_id, runner_id, type, odometer_reading, fuel_level_percent) values ('40000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'return', 1100, 60)$$,
   '42501',
+  'new row violates row-level security policy for table "handovers"',
   'Runner cannot record a handover for another Runner booking'
 );
-select is((with changed as (update public.handovers set fuel_level_percent = 1 returning 1) select count(*)::integer from changed), 0, 'Runner cannot edit a completed handover');
-select is((with changed as (delete from public.handovers returning 1) select count(*)::integer from changed), 0, 'Runner cannot delete a completed handover');
+with changed as (
+  update public.handovers set fuel_level_percent = 1 returning 1
+)
+select is((select count(*)::integer from changed), 0, 'Runner cannot edit a completed handover');
+with changed as (
+  delete from public.handovers returning 1
+)
+select is((select count(*)::integer from changed), 0, 'Runner cannot delete a completed handover');
 
 -- Owners retain full access to protected business records.
 reset role;
