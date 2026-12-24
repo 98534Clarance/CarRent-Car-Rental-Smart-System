@@ -1,27 +1,29 @@
 # CarRent Project Progress
 
-Updated: 23 December 2026
+Updated: 24 December 2026
 
 | Item | Details |
 |---|---|
-| Current stage | Stage 1 – Authentication and account management |
-| Current Issue | #18 – Supabase Authentication and Owner-managed Runner Accounts |
-| Current branch | `feat/supabase-authentication` |
-| Completed work | Email/password sign-in; profile and active-status validation; role routing; session restore/logout; owner Runner provisioning through a JWT-protected Edge Function; first Owner bootstrap instructions |
-| Commits | `588c754` authentication and provisioning; `477faba` Owner bootstrap documentation; `eb319b3` CI test regression fix and progress report; `3eaae4c` Deno CI checks |
-| Pull Request | [#19](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/19), open and ready for review |
-| Tests | Local Flutter suite: 53 passed; Edge Function unit suites: 12 passed; Flutter analysis exits 0 with 12 Flutter Material deprecation infos |
+| Current stage | Stage 2 – Backend security and database |
+| Current Issue | #6 – Database Schema and RLS Least-Privilege Compliance (reopened after the M3 audit found BR-05 / NFR-07 gaps) |
+| Current branch | `feature/6-rls-least-privilege` |
+| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; active-profile role checks; initial Owner bootstrap instructions |
+| Current implementation | Forward-only migration 004 narrows Runner table access and adds safe schedule views; pgTAP authorization suite and local Supabase CI job are in progress |
+| Commit | Not committed yet |
+| Pull Request | Not created yet |
+| Tests | Prior merged baseline: Flutter 53 passed; Deno 12 passed; GitHub Actions run #24 passed Deno, Flutter and Android checks. New database tests have not yet run. |
 | Coverage | Not measured |
-| CI/CD | Run 19 on `477faba` failed because two tests mutated Flutter's global `debugPrint`; runs 20–22 passed Flutter checks/build; run 22 on `9e82b8e` also passed Deno formatting, authorization tests, and Edge Function type-check |
-| Review | eidraky requested changes on PR #19; follow-up fixes are prepared for a second review |
-| Remaining defects | Live Supabase provisioning/RLS behavior has not been verified; audit identified broad existing Runner read/update RLS policies for separate least-privilege follow-up; local `flutter analyze --no-fatal-infos` reports 12 Flutter Material deprecation infos; local Deno type-check could not complete because npm registry DNS was unavailable |
-| Blockers | Awaiting human review; live Supabase environment is not configured in this workspace |
-| Next stage | Address review feedback and obtain Owen's final merge approval; do not merge automatically |
+| CI/CD | PR #19 run #24 passed. The Issue #6 database suite is pending a CI run. |
+| Review | Issue #6 remains assigned to eidraky, who implemented the original schema and RLS policies; no new PR review requested yet |
+| Remaining defects | The current policies allow Runners to read sensitive customer data and broad bookings/users/handovers, and to update vehicle and booking rows beyond BR-05. Fleet, booking and handover screens remain prototype data and are not connected to Supabase. |
+| Blockers | Supabase CLI and Docker are not installed in this workspace, so the new pgTAP suite cannot be run locally; CI is configured to run it in an ephemeral local Supabase stack. |
+| Next stage | Complete and review Issue #6, then proceed to Stage 3 Fleet Management |
 
-Reviewer follow-up: moved profile validation to AuthGate and retained inactive-account
-feedback after sign-out; added active Owner checks inside the Runner screen; hardened
-profile parsing, email/phone validation, and Auth error mapping; cleared the form after
-successful provisioning; and added regression coverage. Existing direct `auth.uid()`
-policies in migration 002 also require `get_my_role()`, which is now active-role gated.
-This report records observed results only. The Issue remains in progress until its
-acceptance criteria and review requirements are verified.
+## M3 RLS audit findings
+
+- SRS BR-05 and NFR-07 require backend rejection of Runner access to customer IC/licence details, booking totals and deposits, staff management, and Owner-only vehicle rates.
+- Migration 002 grants Runners broad row access to all customer, user, booking and handover records. Row-level policies do not hide sensitive columns.
+- Runner vehicle updates are not limited to status and mileage, and Runner booking updates allow assigned and unassigned rows with broad column changes.
+- Migration 003 correctly makes `get_my_role()` return null for inactive profiles; migration 004 must preserve that behavior.
+
+This report records observed results only. Issue #6 remains in progress until the SQL authorization suite, Flutter checks and CI pass and the linked PR is reviewed and merged.
