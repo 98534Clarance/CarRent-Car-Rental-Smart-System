@@ -17,6 +17,7 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
   late TextEditingController _yearCtrl;
   late TextEditingController _colorCtrl;
   late TextEditingController _rateCtrl;
+  late TextEditingController _depositCtrl;
   late TextEditingController _mileageCtrl;
   String _status = 'available';
 
@@ -28,6 +29,7 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
     _yearCtrl.dispose();
     _colorCtrl.dispose();
     _rateCtrl.dispose();
+    _depositCtrl.dispose();
     _mileageCtrl.dispose();
     super.dispose();
   }
@@ -43,6 +45,9 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
     _colorCtrl = TextEditingController(text: v?.color ?? 'Silver');
     _rateCtrl =
         TextEditingController(text: v?.dailyRate?.toStringAsFixed(0) ?? '130');
+    _depositCtrl = TextEditingController(
+      text: v?.defaultDepositAmount?.toStringAsFixed(0) ?? '0',
+    );
     _mileageCtrl =
         TextEditingController(text: v?.currentMileage.toString() ?? '0');
     _status = v?.status ?? 'available';
@@ -58,6 +63,7 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
       year: int.tryParse(_yearCtrl.text.trim()) ?? 2024,
       color: _colorCtrl.text.trim(),
       dailyRate: double.parse(_rateCtrl.text.trim()),
+      defaultDepositAmount: double.parse(_depositCtrl.text.trim()),
       currentMileage: int.tryParse(_mileageCtrl.text.trim()) ?? 0,
       status: _status,
     );
@@ -118,6 +124,9 @@ class _AddEditVehicleScreenState extends State<AddEditVehicleScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            _inputField('Default Deposit (RM)', _depositCtrl,
+                keyboardType: TextInputType.number, numeric: true),
             const SizedBox(height: 14),
             const Text(
               'Vehicle Status',

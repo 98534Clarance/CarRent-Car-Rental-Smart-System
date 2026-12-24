@@ -21,6 +21,7 @@ import 'repositories/auth_repository.dart';
 import 'repositories/create_runner_repository.dart';
 import 'repositories/user_profile_repository.dart';
 import 'repositories/vehicle_repository.dart';
+import 'repositories/booking_repository.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -62,6 +63,10 @@ class AppStartupGate extends StatelessWidget {
           Provider<VehicleRepository>(
             create: (context) =>
                 SupabaseVehicleRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<BookingRepository>(
+            create: (context) =>
+                SupabaseBookingRepository(context.read<SupabaseClient>()),
           ),
         ],
         child: const CarRentApp(),
@@ -432,37 +437,73 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   List<Vehicle> _vehicles = const [];
   bool _vehiclesLoading = true;
   String? _vehiclesError;
-
-  final List<BookingItem> _bookings = [
-    BookingItem(
-      id: 'b1',
-      customerName: 'Ahmad Faiz bin Hassan',
-      vehiclePlate: 'QAA 1111',
-      vehicleName: 'Perodua Myvi',
-      pickupDate: DateTime(2026, 12, 10, 10, 0),
-      returnDate: DateTime(2026, 12, 13, 10, 0),
-      totalPrice: 360.00,
-      status: 'confirmed',
-      assignedRunner: 'Akmal',
-    ),
-    BookingItem(
-      id: 'b2',
-      customerName: 'Nurul Izzah binti Halim',
-      vehiclePlate: 'QAA 2222',
-      vehicleName: 'Honda City',
-      pickupDate: DateTime(2026, 12, 9, 14, 0),
-      returnDate: DateTime(2026, 12, 11, 16, 30),
-      totalPrice: 360.00,
-      status: 'active',
-      assignedRunner: 'Akmal',
-    ),
-  ];
+  List<BookingItem> _bookings = const [];
+  List<BookingCustomer> _customers = const [];
+  List<BookingRunner> _runners = const [];
+  bool _bookingsLoading = true;
+  String? _bookingsError;
 
   @override
   void initState() {
     super.initState();
     _role = widget.initialRole;
     _loadVehicles();
+    _loadBookings();
+  }
+
+  Future<void> _loadBookings() async {
+    final repository = context.read<BookingRepository>();
+    try {
+      final bookings = await repository.listForRole(_role);
+      final customers = _role == UserRole.owner
+          ? await repository.listCustomers()
+          : const <BookingCustomer>[];
+      final runners = _role == UserRole.owner
+          ? await repository.listActiveRunners()
+          : const <BookingRunner>[];
+      if (!mounted) return;
+      setState(() {
+        _bookings = bookings;
+        _customers = customers;
+        _runners = runners;
+        _bookingsLoading = false;
+        _bookingsError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _bookingsLoading = false;
+        _bookingsError = error is BookingRepositoryException
+            ? error.message
+            : 'Could not load the booking schedule. Try again.';
+      });
+    }
+  }
+
+  Future<BookingItem> _saveBooking(
+    BookingDraft draft, {
+    String? bookingId,
+  }) async {
+    final saved = await context
+        .read<BookingRepository>()
+        .saveOwnerBooking(draft, bookingId: bookingId);
+    if (mounted) {
+      setState(() {
+        final index = _bookings.indexWhere((booking) => booking.id == saved.id);
+        if (index < 0) {
+          _bookings.insert(0, saved);
+        } else {
+          _bookings[index] = saved;
+        }
+      });
+    }
+    return saved;
+  }
+
+  Future<void> _cancelBooking(String bookingId) async {
+    await context.read<BookingRepository>().cancelOwnerBooking(bookingId);
+    if (!mounted) return;
+    setState(() => _bookings.removeWhere((booking) => booking.id == bookingId));
   }
 
   Future<void> _loadVehicles() async {
@@ -574,11 +615,31 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         onDeleteVehicle: _retireVehicle,
       ),
       _role == UserRole.owner
-          ? _vehiclesLoading
+          ? _bookingsLoading || _vehiclesLoading
               ? const Center(child: CircularProgressIndicator())
-              : _vehiclesError != null
+              : _bookingsError != null || _vehiclesError != null
                   ? Center(
-                      child: Text(_vehiclesError!, textAlign: TextAlign.center),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _bookingsError ?? _vehiclesError!,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: () {
+                              setState(() {
+                                _bookingsLoading = true;
+                                _vehiclesLoading = true;
+                              });
+                              _loadBookings();
+                              _loadVehicles();
+                            },
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
                     )
                   : _vehicles.isEmpty
                       ? const Center(
@@ -586,14 +647,29 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                               Text('Add a vehicle before creating bookings.'),
                         )
                       : BookingCalendarScreen(
+                          role: _role,
                           bookings: _bookings,
                           vehicles: _vehicles,
-                          onAddBooking: (b) =>
-                              setState(() => _bookings.insert(0, b)),
+                          customers: _customers,
+                          runners: _runners,
+                          onSaveBooking: _saveBooking,
+                          onCancelBooking: _cancelBooking,
                         )
-          : const Center(
-              child: Text('Runner schedules are shown in the Handover tab.'),
-            ),
+          : _bookingsLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _bookingsError != null
+                  ? Center(
+                      child: Text(_bookingsError!, textAlign: TextAlign.center),
+                    )
+                  : BookingCalendarScreen(
+                      role: _role,
+                      bookings: _bookings,
+                      vehicles: _vehicles,
+                      customers: const [],
+                      runners: const [],
+                      onSaveBooking: _saveBooking,
+                      onCancelBooking: _cancelBooking,
+                    ),
       const ScanCustomerScreen(),
       const HandoverLogScreen(),
     ];

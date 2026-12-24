@@ -25,7 +25,7 @@ class SupabaseVehicleRepository implements VehicleRepository {
   final SupabaseClient _client;
 
   static const _ownerFields =
-      'id, plate_number, brand, model, year, color, daily_rate, current_mileage, status';
+      'id, plate_number, brand, model, year, color, daily_rate, default_deposit_amount, current_mileage, status';
   static const _runnerFields =
       'id, plate_number, brand, model, year, color, current_mileage, status';
 
@@ -59,6 +59,7 @@ class SupabaseVehicleRepository implements VehicleRepository {
       'year': vehicle.year,
       'color': vehicle.color.trim(),
       'daily_rate': vehicle.dailyRate,
+      'default_deposit_amount': vehicle.defaultDepositAmount ?? 0,
       'current_mileage': vehicle.currentMileage,
       'status': vehicle.status,
     };
