@@ -37,6 +37,7 @@ class Vehicle {
   final String color;
   // Runner-safe rows deliberately do not contain a rate.
   final double? dailyRate;
+  final double? defaultDepositAmount;
   final int currentMileage;
   final String status; // 'available', 'rented', 'maintenance', 'retired'
 
@@ -48,6 +49,7 @@ class Vehicle {
     required this.year,
     required this.color,
     this.dailyRate,
+    this.defaultDepositAmount,
     required this.currentMileage,
     required this.status,
   });
@@ -64,6 +66,9 @@ class Vehicle {
       year: (row['year'] as num).toInt(),
       color: (row['color'] as String?) ?? '',
       dailyRate: includeRate ? (row['daily_rate'] as num).toDouble() : null,
+      defaultDepositAmount: includeRate
+          ? (row['default_deposit_amount'] as num?)?.toDouble() ?? 0
+          : null,
       currentMileage: (row['current_mileage'] as num).toInt(),
       status: row['status'] as String,
     );
@@ -77,7 +82,11 @@ class BookingItem {
   final String vehicleName;
   final DateTime pickupDate;
   final DateTime returnDate;
-  final double totalPrice;
+  final double? totalPrice;
+  final double? depositAmount;
+  final String? customerId;
+  final String? vehicleId;
+  final String? assignedRunnerId;
   final String status; // 'pending', 'confirmed', 'active', 'completed'
   final String assignedRunner;
 
@@ -89,7 +98,54 @@ class BookingItem {
     required this.pickupDate,
     required this.returnDate,
     required this.totalPrice,
+    this.depositAmount,
+    this.customerId,
+    this.vehicleId,
+    this.assignedRunnerId,
     required this.status,
     required this.assignedRunner,
   });
+}
+
+class BookingCustomer {
+  const BookingCustomer({required this.id, required this.fullName});
+
+  final String id;
+  final String fullName;
+}
+
+class BookingRunner {
+  const BookingRunner({required this.id, required this.fullName});
+
+  final String id;
+  final String fullName;
+}
+
+class BookingDraft {
+  const BookingDraft({
+    required this.customerId,
+    required this.vehicleId,
+    required this.pickupDate,
+    required this.returnDate,
+    required this.depositAmount,
+    this.runnerId,
+  });
+
+  final String customerId;
+  final String vehicleId;
+  final DateTime pickupDate;
+  final DateTime returnDate;
+  final double depositAmount;
+  final String? runnerId;
+}
+
+int calculateRentalDays(DateTime pickup, DateTime dropoff) {
+  final seconds = dropoff.difference(pickup).inSeconds;
+  if (seconds <= 0) return 0;
+  return (seconds / Duration.secondsPerDay).ceil().clamp(1, 999999);
+}
+
+double calculateRentalTotal(
+    double dailyRate, DateTime pickup, DateTime dropoff) {
+  return dailyRate * calculateRentalDays(pickup, dropoff);
 }

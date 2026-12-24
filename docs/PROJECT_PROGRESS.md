@@ -4,19 +4,19 @@ Updated: 24 December 2026
 
 | Item | Details |
 |---|---|
-| Current stage | Stage 3 – Fleet management |
-| Current Issue | #21 – M3: Connect fleet management screens to Supabase persistence |
-| Current branch | `feature/21-fleet-persistence` |
-| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; Issue #6 closed after eidraky approval and passing CI. |
-| Current implementation | Owner fleet reads/writes use `public.vehicles`; Runner fleet reads use `public.runner_vehicles`; fleet UI uses persisted rows and supports retiring vehicles. |
-| Pull Request | [#22](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/22), open and awaiting review |
-| Tests | Full Flutter suite: 60 passed. `flutter analyze --no-fatal-infos` exited 0 with 14 infos (12 Material import deprecations and 2 const suggestions in tests). Four mocked PostgREST repository tests passed. |
+| Current stage | Stage 4 – Booking and pricing |
+| Current Issue | #23 – M3: Persist Owner bookings, pricing, and conflict prevention |
+| Current branch | `feature/23-booking-persistence` |
+| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; role-safe Supabase fleet persistence merged in PR #22. Issues #6 and #21 are closed. |
+| Current implementation | Owner bookings, customer selection and runner assignment use Supabase persistence; booking totals and vehicle eligibility are enforced by database trigger; an exclusion constraint prevents overlapping active bookings; Runner schedule uses the safe assigned-only view and omits financial data. |
+| Pull Request | [#24](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/24), open and awaiting CI/review. |
+| Tests | Flutter suite: 67 passed. `flutter analyze --no-fatal-infos` exited 0 with 20 infos and no warnings/errors. SQL migration and pgTAP checks have not yet run locally; Supabase CLI and Docker are unavailable in this workspace, so CI verification is still required. |
 | Coverage | Not measured |
-| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #31 is in progress. |
-| Review | PR #22 review requested from LeGamerr and eidraky. |
-| Remaining defects | Booking, customer scan and handover flows still use prototype data or local-only state. Runner schedule integration remains outstanding. |
-| Blockers | No production Supabase project is configured in this workspace; the existing RLS suite runs against a fresh local Supabase stack in CI. |
-| Next stage | Complete and review Issue #21, then proceed to the next M3 requirement. |
+| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #32 passed the RLS tests, Deno checks, Flutter analysis/tests, and Android debug build after retry. Issue #23 SQL CI verification is pending. |
+| Review | PR #24 is open; reviewer requests are pending. |
+| Remaining defects | Customer/document capture and handover persistence remain outstanding. |
+| Blockers | No production Supabase project is configured in this workspace; local Supabase CLI and Docker are unavailable, so migration verification depends on CI. |
+| Next stage | Complete and review Issue #23; then proceed to customer/document capture persistence and the remaining M3 requirements. |
 
 ## M3 RLS audit findings (resolved by PR #20)
 

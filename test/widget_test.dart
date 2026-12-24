@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:carrent_smart_system/main.dart';
 import 'package:carrent_smart_system/models/user_profile.dart';
 import 'package:carrent_smart_system/repositories/auth_repository.dart';
+import 'package:carrent_smart_system/repositories/booking_repository.dart';
 import 'package:carrent_smart_system/repositories/session_repository.dart';
 import 'package:carrent_smart_system/repositories/user_profile_repository.dart';
 import 'package:carrent_smart_system/repositories/vehicle_repository.dart';
@@ -176,6 +177,76 @@ class _FakeVehicleRepository implements VehicleRepository {
   }
 }
 
+class _FakeBookingRepository implements BookingRepository {
+  final List<BookingItem> bookings = [];
+  final List<BookingCustomer> customers = const [
+    BookingCustomer(id: 'customer-1', fullName: 'Test Customer'),
+  ];
+  final List<BookingRunner> runners = const [
+    BookingRunner(id: 'runner-1', fullName: 'Test Runner'),
+  ];
+
+  @override
+  Future<List<BookingItem>> listForRole(UserRole role) async =>
+      role == UserRole.runner
+          ? bookings
+              .map((booking) => BookingItem(
+                    id: booking.id,
+                    vehicleId: booking.vehicleId,
+                    customerName: booking.customerName,
+                    vehiclePlate: booking.vehiclePlate,
+                    vehicleName: booking.vehicleName,
+                    pickupDate: booking.pickupDate,
+                    returnDate: booking.returnDate,
+                    totalPrice: null,
+                    depositAmount: null,
+                    status: booking.status,
+                    assignedRunner: '',
+                  ))
+              .toList()
+          : List.of(bookings);
+
+  @override
+  Future<List<BookingCustomer>> listCustomers() async => customers;
+
+  @override
+  Future<List<BookingRunner>> listActiveRunners() async => runners;
+
+  @override
+  Future<BookingItem> saveOwnerBooking(
+    BookingDraft draft, {
+    String? bookingId,
+  }) async {
+    final booking = BookingItem(
+      id: bookingId ?? 'new-booking',
+      customerId: draft.customerId,
+      vehicleId: draft.vehicleId,
+      assignedRunnerId: draft.runnerId,
+      customerName: 'Test Customer',
+      vehiclePlate: 'QAA 2222',
+      vehicleName: 'Honda City',
+      pickupDate: draft.pickupDate,
+      returnDate: draft.returnDate,
+      totalPrice: 180,
+      depositAmount: draft.depositAmount,
+      status: 'confirmed',
+      assignedRunner: 'Test Runner',
+    );
+    final index = bookings.indexWhere((item) => item.id == booking.id);
+    if (index < 0) {
+      bookings.insert(0, booking);
+    } else {
+      bookings[index] = booking;
+    }
+    return booking;
+  }
+
+  @override
+  Future<void> cancelOwnerBooking(String bookingId) async {
+    bookings.removeWhere((booking) => booking.id == bookingId);
+  }
+}
+
 Widget _loginApp(
   _FakeAuthRepository authRepository, {
   Session? session,
@@ -183,6 +254,7 @@ Widget _loginApp(
   Object? profileError,
   _FakeSessionRepository? sessionRepository,
   _FakeUserProfileRepository? profileRepository,
+  _FakeBookingRepository? bookingRepository,
 }) {
   final sessions = sessionRepository ??
       _FakeSessionRepository(session, const Stream<Session?>.empty());
@@ -199,6 +271,9 @@ Widget _loginApp(
         create: (_) => sessions,
       ),
       Provider<VehicleRepository>(create: (_) => _FakeVehicleRepository()),
+      Provider<BookingRepository>(
+        create: (_) => bookingRepository ?? _FakeBookingRepository(),
+      ),
     ],
     child: const CarRentApp(),
   );
@@ -229,13 +304,17 @@ Widget _navigationApp(
   UserRole role, {
   _FakeAuthRepository? authRepository,
   _FakeVehicleRepository? vehicleRepository,
+  _FakeBookingRepository? bookingRepository,
 }) {
   return Provider<AuthRepository>.value(
     value: authRepository ?? _FakeAuthRepository(),
     child: Provider<VehicleRepository>(
       create: (_) => vehicleRepository ?? _FakeVehicleRepository(),
-      child: MaterialApp(
-        home: MainNavigationShell(initialRole: role),
+      child: Provider<BookingRepository>(
+        create: (_) => bookingRepository ?? _FakeBookingRepository(),
+        child: MaterialApp(
+          home: MainNavigationShell(initialRole: role),
+        ),
       ),
     ),
   );
@@ -357,6 +436,7 @@ void main() {
       addTearDown(sessionChanges.close);
       final owner = _profile('owner-id', 'owner');
       final profiles = _FakeUserProfileRepository(owner, null);
+      final bookings = _FakeBookingRepository();
       await tester.pumpWidget(
         _loginApp(
           _FakeAuthRepository(),
@@ -365,6 +445,7 @@ void main() {
             sessionChanges.stream,
           ),
           profileRepository: profiles,
+          bookingRepository: bookings,
         ),
       );
       await tester.pumpAndSettle();
@@ -378,21 +459,19 @@ void main() {
 
       await tester.tap(find.text('Calendar'));
       await tester.pumpAndSettle();
-      tester
+      final saveBooking = tester
           .widget<BookingCalendarScreen>(find.byType(BookingCalendarScreen))
-          .onAddBooking(
-            BookingItem(
-              id: 'new-booking',
-              customerName: 'Test Customer',
-              vehiclePlate: 'QAA 2222',
-              vehicleName: 'Honda City',
-              pickupDate: DateTime(2026, 12, 10),
-              returnDate: DateTime(2026, 12, 11),
-              totalPrice: 180,
-              status: 'confirmed',
-              assignedRunner: 'Runner',
-            ),
-          );
+          .onSaveBooking;
+      await saveBooking(
+        BookingDraft(
+          customerId: 'customer-1',
+          vehicleId: '2',
+          pickupDate: DateTime(2026, 12, 10),
+          returnDate: DateTime(2026, 12, 11),
+          depositAmount: 200,
+          runnerId: 'runner-1',
+        ),
+      );
       await tester.pump();
 
       final refresh = Completer<UserProfile?>();
@@ -411,10 +490,7 @@ void main() {
               .selectedIndex,
           2);
       expect(
-        tester
-            .widget<BookingCalendarScreen>(find.byType(BookingCalendarScreen))
-            .bookings
-            .any((booking) => booking.id == 'new-booking'),
+        bookings.bookings.any((booking) => booking.id == 'new-booking'),
         isTrue,
       );
       await tester.tap(find.text('Fleet'));
@@ -588,11 +664,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('New booking'));
       await tester.pumpAndSettle();
-      expect(find.text('New Booking (FR-03)'), findsOneWidget);
+      expect(find.text('New booking'), findsNWidgets(2));
 
       sessionChanges.add(null);
       await tester.pumpAndSettle();
-      expect(find.text('New Booking (FR-03)'), findsNothing);
+      expect(find.text('New booking'), findsNothing);
       expect(find.text('Sign in'), findsOneWidget);
     });
 
@@ -1006,6 +1082,65 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Bookings'), findsOneWidget);
       expect(find.text('New booking'), findsOneWidget);
+    });
+
+    testWidgets('Owner booking form saves a booking through its repository',
+        (WidgetTester tester) async {
+      final bookings = _FakeBookingRepository();
+      await tester.pumpWidget(
+        _navigationApp(UserRole.owner, bookingRepository: bookings),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Calendar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New booking'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Rental days: 3'), findsOneWidget);
+      expect(find.textContaining('Rental total: RM 360.00'), findsOneWidget);
+      await tester.tap(find.text('Save booking'));
+      await tester.pumpAndSettle();
+
+      expect(bookings.bookings, hasLength(1));
+      expect(bookings.bookings.single.depositAmount, 0);
+    });
+
+    testWidgets('Runner schedule hides Owner prices and write controls',
+        (WidgetTester tester) async {
+      final bookings = _FakeBookingRepository()
+        ..bookings.add(
+          BookingItem(
+            id: 'assigned-booking',
+            vehicleId: '1',
+            customerName: 'Schedule Customer',
+            vehiclePlate: 'QAA 1111',
+            vehicleName: 'Perodua Myvi',
+            pickupDate: DateTime(2020),
+            returnDate: DateTime(2090),
+            totalPrice: 500,
+            depositAmount: 200,
+            status: 'confirmed',
+            assignedRunner: 'Test Runner',
+          ),
+        );
+      await tester.pumpWidget(
+        _navigationApp(UserRole.runner, bookingRepository: bookings),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Calendar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Assigned Schedule'), findsOneWidget);
+      final runnerBookings = tester
+          .widget<BookingCalendarScreen>(find.byType(BookingCalendarScreen))
+          .bookings;
+      expect(runnerBookings, hasLength(1));
+      expect(runnerBookings.single.totalPrice, isNull);
+      expect(runnerBookings.single.depositAmount, isNull);
+      expect(find.textContaining('RM 500'), findsNothing);
+      expect(find.text('New booking'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Cancel'), findsNothing);
     });
   });
 }

@@ -154,7 +154,7 @@ values
     '30000000-0000-0000-0000-000000000001',
     '10000000-0000-0000-0000-000000000003',
     now() + interval '3 days',
-    now() + interval '4 days',
+    now() + interval '5 days',
     250.00,
     750.00,
     'confirmed'

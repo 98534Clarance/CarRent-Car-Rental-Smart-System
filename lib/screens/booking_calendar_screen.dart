@@ -1,42 +1,71 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
 const _weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _monthNames = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
 ];
 
-DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
-String _fmt(DateTime d) => '${d.day} ${_monthNames[d.month - 1]}';
+DateTime _dateOnly(DateTime value) =>
+    DateTime(value.year, value.month, value.day);
+String _fmt(DateTime value) => '${value.day} ${_monthNames[value.month - 1]}';
 
-/// True if the booking covers [day], comparing full dates (works across months).
-bool _coversDay(BookingItem b, DateTime day) {
-  final d = _dateOnly(day);
-  return !d.isBefore(_dateOnly(b.pickupDate)) &&
-      !d.isAfter(_dateOnly(b.returnDate));
+bool _coversDay(BookingItem booking, DateTime day) {
+  final selected = _dateOnly(day);
+  return !selected.isBefore(_dateOnly(booking.pickupDate)) &&
+      !selected.isAfter(_dateOnly(booking.returnDate));
 }
 
-/// True if [start]..[end] overlaps an existing booking for the same plate.
-bool _hasConflict(List<BookingItem> bookings, String plate, DateTime start,
-    DateTime end) {
-  return bookings.any((b) =>
-      b.vehiclePlate == plate &&
-      b.status != 'completed' &&
-      start.isBefore(b.returnDate) &&
-      end.isAfter(b.pickupDate));
+BookingItem? _findConflict(
+  List<BookingItem> bookings,
+  String vehicleId,
+  DateTime start,
+  DateTime end, {
+  String? exceptBookingId,
+}) {
+  for (final booking in bookings) {
+    if (booking.vehicleId == vehicleId &&
+        booking.id != exceptBookingId &&
+        booking.status != 'cancelled' &&
+        start.isBefore(booking.returnDate) &&
+        end.isAfter(booking.pickupDate)) {
+      return booking;
+    }
+  }
+  return null;
 }
 
 class BookingCalendarScreen extends StatefulWidget {
+  final UserRole role;
   final List<BookingItem> bookings;
   final List<Vehicle> vehicles;
-  final ValueChanged<BookingItem> onAddBooking;
+  final List<BookingCustomer> customers;
+  final List<BookingRunner> runners;
+  final Future<BookingItem> Function(BookingDraft, {String? bookingId})
+      onSaveBooking;
+  final Future<void> Function(String bookingId) onCancelBooking;
 
   const BookingCalendarScreen({
     super.key,
+    required this.role,
     required this.bookings,
     required this.vehicles,
-    required this.onAddBooking,
+    required this.customers,
+    required this.runners,
+    required this.onSaveBooking,
+    required this.onCancelBooking,
   });
 
   @override
@@ -44,37 +73,82 @@ class BookingCalendarScreen extends StatefulWidget {
 }
 
 class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
-  DateTime _selectedDate = DateTime(2026, 12, 10);
-  final List<DateTime> _days =
-      List.generate(7, (i) => DateTime(2026, 12, 8 + i));
+  DateTime _selectedDate = _dateOnly(DateTime.now());
 
-  Future<void> _openNewBookingDialog() async {
-    final bookable = widget.vehicles
-        .where((v) => v.status != 'maintenance' && v.status != 'retired')
+  List<DateTime> get _days => List.generate(
+      7, (index) => _dateOnly(DateTime.now()).add(Duration(days: index)));
+
+  Future<void> _openBookingEditor([BookingItem? existing]) async {
+    if (widget.role != UserRole.owner) return;
+    final availableVehicles = widget.vehicles
+        .where((vehicle) =>
+            vehicle.status != 'maintenance' && vehicle.status != 'retired')
         .toList();
-
-    if (bookable.isEmpty) {
+    if (availableVehicles.isEmpty || widget.customers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No vehicles are available to book.')),
+        SnackBar(
+          content: Text(availableVehicles.isEmpty
+              ? 'No bookable vehicles are available.'
+              : 'Add a customer record before creating a booking.'),
+        ),
       );
       return;
     }
 
-    final result = await showDialog<BookingItem>(
+    await showDialog<void>(
       context: context,
-      builder: (_) => _NewBookingDialog(
-        vehicles: bookable,
-        existingBookings: widget.bookings,
-        pickupDate: _selectedDate,
+      builder: (dialogContext) => _BookingEditorDialog(
+        existing: existing,
+        bookings: widget.bookings,
+        customers: widget.customers,
+        runners: widget.runners,
+        vehicles: availableVehicles,
+        onSave: (draft) async {
+          await widget.onSaveBooking(draft, bookingId: existing?.id);
+          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+        },
       ),
     );
-    if (result != null) widget.onAddBooking(result);
+  }
+
+  Future<void> _cancelBooking(BookingItem booking) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel booking?'),
+        content: Text('Cancel the booking for ${booking.customerName}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep booking'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.onCancelBooking(booking.id);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(error is Exception
+                ? error.toString()
+                : 'Could not cancel this booking.')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final dayBookings =
-        widget.bookings.where((b) => _coversDay(b, _selectedDate)).toList();
+    final dayBookings = widget.bookings
+        .where((booking) => _coversDay(booking, _selectedDate))
+        .toList();
+    final isOwner = widget.role == UserRole.owner;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -84,28 +158,30 @@ class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Bookings',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+              Text(
+                isOwner ? 'Bookings' : 'Assigned Schedule',
+                style:
+                    const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
               ),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
+              if (isOwner)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
                   ),
+                  onPressed: _openBookingEditor,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('New booking'),
                 ),
-                onPressed: _openNewBookingDialog,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('New booking'),
-              ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            'December 2026 · Fleet Schedule',
-            style: TextStyle(fontSize: 14, color: AppColors.textSub),
+          Text(
+            '${_monthNames[_selectedDate.month - 1]} ${_selectedDate.year} · ${isOwner ? 'Fleet Schedule' : 'Runner Schedule'}',
+            style: const TextStyle(fontSize: 14, color: AppColors.textSub),
           ),
           const SizedBox(height: 14),
           SizedBox(
@@ -114,13 +190,13 @@ class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
               scrollDirection: Axis.horizontal,
               itemCount: _days.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, i) {
-                final day = _days[i];
-                final selected = day == _selectedDate;
+              itemBuilder: (context, index) {
+                final day = _days[index];
+                final selected = _dateOnly(day) == _dateOnly(_selectedDate);
                 final hasEvents =
-                    widget.bookings.any((b) => _coversDay(b, day));
-
-                return GestureDetector(
+                    widget.bookings.any((booking) => _coversDay(booking, day));
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
                   onTap: () => setState(() => _selectedDate = day),
                   child: Container(
                     width: 54,
@@ -182,15 +258,17 @@ class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
             child: dayBookings.isEmpty
                 ? Center(
                     child: Text(
-                      'All vehicles free on ${_fmt(_selectedDate)}.',
+                      'No bookings on ${_fmt(_selectedDate)}.',
                       style: const TextStyle(color: AppColors.textSub),
                     ),
                   )
                 : ListView.separated(
                     itemCount: dayBookings.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, idx) =>
-                        _bookingCard(dayBookings[idx]),
+                    itemBuilder: (context, index) {
+                      final booking = dayBookings[index];
+                      return _bookingCard(booking, isOwner);
+                    },
                   ),
           ),
         ],
@@ -198,7 +276,7 @@ class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
     );
   }
 
-  Widget _bookingCard(BookingItem b) {
+  Widget _bookingCard(BookingItem booking, bool isOwner) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -214,206 +292,301 @@ class _BookingCalendarScreenState extends State<BookingCalendarScreen> {
             children: [
               Flexible(
                 child: Text(
-                  '${b.vehiclePlate} · ${b.vehicleName}',
+                  '${booking.vehiclePlate} · ${booking.vehicleName}',
                   style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                      fontSize: 16, fontWeight: FontWeight.w700),
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.rentedBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  b.status.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.rentedText,
-                  ),
-                ),
-              ),
+              Chip(label: Text(booking.status.toUpperCase())),
             ],
           ),
           const SizedBox(height: 4),
-          Text(
-            'Customer: ${b.customerName}',
-            style: const TextStyle(fontSize: 14, color: AppColors.textDark),
-          ),
+          Text('Customer: ${booking.customerName}'),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  '${_fmt(b.pickupDate)} → ${_fmt(b.returnDate)} · Runner: ${b.assignedRunner}',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.textSub),
+          Text('${_fmt(booking.pickupDate)} → ${_fmt(booking.returnDate)}'),
+          if (isOwner && booking.totalPrice != null) ...[
+            const SizedBox(height: 6),
+            Text('Rental total: RM ${booking.totalPrice!.toStringAsFixed(2)}'),
+            Text(
+                'Deposit: RM ${(booking.depositAmount ?? 0).toStringAsFixed(2)}'),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => _openBookingEditor(booking),
+                  child: const Text('Edit'),
                 ),
-              ),
-              Text(
-                'RM ${b.totalPrice.toStringAsFixed(2)}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
+                TextButton(
+                  onPressed: () => _cancelBooking(booking),
+                  child: const Text('Cancel'),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _NewBookingDialog extends StatefulWidget {
-  final List<Vehicle> vehicles; // must be non-empty
-  final List<BookingItem> existingBookings;
-  final DateTime pickupDate;
-
-  const _NewBookingDialog({
+class _BookingEditorDialog extends StatefulWidget {
+  const _BookingEditorDialog({
+    required this.existing,
+    required this.bookings,
+    required this.customers,
+    required this.runners,
     required this.vehicles,
-    required this.existingBookings,
-    required this.pickupDate,
+    required this.onSave,
   });
 
+  final BookingItem? existing;
+  final List<BookingItem> bookings;
+  final List<BookingCustomer> customers;
+  final List<BookingRunner> runners;
+  final List<Vehicle> vehicles;
+  final Future<void> Function(BookingDraft draft) onSave;
+
   @override
-  State<_NewBookingDialog> createState() => _NewBookingDialogState();
+  State<_BookingEditorDialog> createState() => _BookingEditorDialogState();
 }
 
-class _NewBookingDialogState extends State<_NewBookingDialog> {
-  static const int _days = 3;
-  late final TextEditingController _customerCtrl;
-  late Vehicle _selectedCar;
+class _BookingEditorDialogState extends State<_BookingEditorDialog> {
+  late BookingCustomer _customer;
+  late Vehicle _vehicle;
+  BookingRunner? _runner;
+  late DateTime _pickup;
+  late DateTime _return;
+  late final TextEditingController _depositController;
+  bool _saving = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _customerCtrl = TextEditingController(text: 'Ahmad Faiz bin Hassan');
-    _selectedCar = widget.vehicles.first;
-  }
-
-  @override
-  void dispose() {
-    _customerCtrl.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _customerCtrl.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = 'Enter the customer name.');
-      return;
-    }
-
-    final d = widget.pickupDate;
-    final start = DateTime(d.year, d.month, d.day, 10, 0);
-    final end = DateTime(d.year, d.month, d.day + _days, 10, 0);
-
-    if (_hasConflict(
-        widget.existingBookings, _selectedCar.plateNumber, start, end)) {
-      setState(() => _error =
-          '${_selectedCar.plateNumber} is already booked during these dates.');
-      return;
-    }
-
-    Navigator.pop(
-      context,
-      BookingItem(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        customerName: name,
-        vehiclePlate: _selectedCar.plateNumber,
-        vehicleName: '${_selectedCar.brand} ${_selectedCar.model}',
-        pickupDate: start,
-        returnDate: end,
-        totalPrice: _selectedCar.dailyRate! * _days,
-        status: 'confirmed',
-        assignedRunner: 'Akmal',
-      ),
+    final existing = widget.existing;
+    _customer = widget.customers.firstWhere(
+      (customer) => customer.id == existing?.customerId,
+      orElse: () => widget.customers.first,
+    );
+    _vehicle = widget.vehicles.firstWhere(
+      (vehicle) => vehicle.id == existing?.vehicleId,
+      orElse: () => widget.vehicles.first,
+    );
+    _runner = widget.runners.cast<BookingRunner?>().firstWhere(
+          (runner) => runner?.id == existing?.assignedRunnerId,
+          orElse: () => null,
+        );
+    final now = DateTime.now();
+    _pickup =
+        existing?.pickupDate ?? DateTime(now.year, now.month, now.day + 1, 10);
+    _return = existing?.returnDate ?? _pickup.add(const Duration(days: 3));
+    _depositController = TextEditingController(
+      text: (existing?.depositAmount ?? _vehicle.defaultDepositAmount ?? 0)
+          .toStringAsFixed(2),
     );
   }
 
   @override
+  void dispose() {
+    _depositController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate({required bool pickup}) async {
+    final current = pickup ? _pickup : _return;
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+    );
+    if (selected == null) return;
+    setState(() {
+      final dateAtTen =
+          DateTime(selected.year, selected.month, selected.day, 10);
+      if (pickup) {
+        _pickup = dateAtTen;
+        if (!_return.isAfter(_pickup)) {
+          _return = _pickup.add(const Duration(days: 1));
+        }
+      } else {
+        _return = dateAtTen;
+      }
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    final deposit = double.tryParse(_depositController.text.trim());
+    if (!_return.isAfter(_pickup)) {
+      setState(() => _error = 'Return time must be after pick-up time.');
+      return;
+    }
+    if (deposit == null || deposit < 0) {
+      setState(() => _error = 'Enter a valid non-negative deposit.');
+      return;
+    }
+    if (_vehicle.id == null) {
+      setState(() => _error = 'Select a saved vehicle.');
+      return;
+    }
+    final conflict = _findConflict(
+      widget.bookings,
+      _vehicle.id!,
+      _pickup,
+      _return,
+      exceptBookingId: widget.existing?.id,
+    );
+    if (conflict != null) {
+      setState(() => _error =
+          'This vehicle is booked ${_fmt(conflict.pickupDate)}–${_fmt(conflict.returnDate)}. Choose another time or vehicle.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(
+        BookingDraft(
+          customerId: _customer.id,
+          vehicleId: _vehicle.id!,
+          pickupDate: _pickup,
+          returnDate: _return,
+          depositAmount: deposit,
+          runnerId: _runner?.id,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error is Exception
+            ? error.toString()
+            : 'Could not save the booking. Your form is available to retry.';
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final rate = _vehicle.dailyRate ?? 0;
+    final days = calculateRentalDays(_pickup, _return);
     return AlertDialog(
-      title: const Text('New Booking (FR-03)'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _customerCtrl,
-            decoration: const InputDecoration(labelText: 'Customer Name'),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<Vehicle>(
-            initialValue: _selectedCar,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Select Vehicle'),
-            items: widget.vehicles
-                .map((v) => DropdownMenuItem(
-                      value: v,
-                      child: Text('${v.plateNumber} · ${v.model}',
-                          overflow: TextOverflow.ellipsis),
-                    ))
-                .toList(),
-            onChanged: (val) {
-              if (val != null) {
-                setState(() {
-                  _selectedCar = val;
-                  _error = null;
-                });
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.availBg,
-              borderRadius: BorderRadius.circular(8),
+      title: Text(widget.existing == null ? 'New booking' : 'Edit booking'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<BookingCustomer>(
+              initialValue: _customer,
+              decoration: const InputDecoration(labelText: 'Customer'),
+              items: widget.customers
+                  .map((customer) => DropdownMenuItem(
+                        value: customer,
+                        child: Text(customer.fullName),
+                      ))
+                  .toList(),
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _customer = value ?? _customer),
             ),
-            child: Text(
-              'Pick-up: ${_fmt(widget.pickupDate)} · $_days Days '
-              '(RM ${(_selectedCar.dailyRate! * _days).toStringAsFixed(0)})',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.availText,
+            const SizedBox(height: 12),
+            DropdownButtonFormField<Vehicle>(
+              initialValue: _vehicle,
+              decoration: const InputDecoration(labelText: 'Vehicle'),
+              items: widget.vehicles
+                  .map((vehicle) => DropdownMenuItem(
+                        value: vehicle,
+                        child:
+                            Text('${vehicle.plateNumber} · ${vehicle.model}'),
+                      ))
+                  .toList(),
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _vehicle = value;
+                        if (widget.existing == null) {
+                          _depositController.text =
+                              (value.defaultDepositAmount ?? 0)
+                                  .toStringAsFixed(2);
+                        }
+                        _error = null;
+                      });
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<BookingRunner?>(
+              initialValue: _runner,
+              decoration: const InputDecoration(labelText: 'Assigned Runner'),
+              items: [
+                const DropdownMenuItem<BookingRunner?>(
+                  value: null,
+                  child: Text('Unassigned'),
+                ),
+                ...widget.runners.map(
+                  (runner) => DropdownMenuItem<BookingRunner?>(
+                    value: runner,
+                    child: Text(runner.fullName),
+                  ),
+                ),
+              ],
+              onChanged:
+                  _saving ? null : (value) => setState(() => _runner = value),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : () => _pickDate(pickup: true),
+                    child: Text('Pick-up\n${_fmt(_pickup)}'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : () => _pickDate(pickup: false),
+                    child: Text('Return\n${_fmt(_return)}'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _depositController,
+              enabled: !_saving,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Deposit (RM)'),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Rental days: $days\nRental total: RM ${(rate * days).toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _error!,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.dangerRed,
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.dangerRed),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Close'),
         ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          onPressed: _save,
-          child: const Text('Save booking'),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Saving…' : 'Save booking'),
         ),
       ],
     );
