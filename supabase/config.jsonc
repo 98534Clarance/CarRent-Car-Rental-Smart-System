@@ -508,6 +508,12 @@
       "verify_jwt": true,
       "import_map": "./functions/create-runner/deno.json",
       "entrypoint": "./functions/create-runner/index.ts"
+    },
+    "ai-document-extract": {
+      "enabled": true,
+      "verify_jwt": true,
+      "import_map": "./functions/ai-document-extract/deno.json",
+      "entrypoint": "./functions/ai-document-extract/index.ts"
     }
   }
 }

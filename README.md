@@ -18,12 +18,16 @@ embeds these values in the application: the anonymous/publishable key is public
 and must be protected by Supabase RLS. Never use a service-role or secret key
 in the app, and never commit credentials or secret-bearing `.env` files.
 Key validation checks its format and role, not whether the project accepts it.
-Gemini credentials must remain server-side.
+Gemini credentials must remain server-side. Configure the `GEMINI_API_KEY`
+secret for the `ai-document-extract` Supabase Edge Function with the Supabase
+Dashboard or `supabase secrets set GEMINI_API_KEY`. Never pass the Gemini key
+through `--dart-define` or Flutter configuration.
 
 `AppStartup` initializes Supabase once and exposes startup state with Provider.
 It exposes loading while initialization is pending, the client on success, and
 a user-facing error on failure. New application-level state should follow the
 same loading/success/error convention and propagate repository failures.
-The session repository is a boundary for future authentication work; the
-existing login and feature screens remain prototypes and are not connected to
-Supabase. Do not query the database directly from widgets.
+The session repository owns session access, while typed feature repositories
+own Supabase queries. Do not query the database directly from widgets. Customer
+document images are compressed in memory, sent only after Owner action and
+consent, and are not stored by CarRent.
