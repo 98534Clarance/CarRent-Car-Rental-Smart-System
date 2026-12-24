@@ -9,11 +9,11 @@ Updated: 24 December 2026
 | Current branch | `feature/21-fleet-persistence` |
 | Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; Issue #6 closed after eidraky approval and passing CI. |
 | Current implementation | Owner fleet reads/writes use `public.vehicles`; Runner fleet reads use `public.runner_vehicles`; fleet UI uses persisted rows and supports retiring vehicles. |
-| Pull Request | In progress; no PR opened yet |
+| Pull Request | [#22](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/22), open and awaiting review |
 | Tests | Full Flutter suite: 60 passed. `flutter analyze --no-fatal-infos` exited 0 with 14 infos (12 Material import deprecations and 2 const suggestions in tests). Four mocked PostgREST repository tests passed. |
 | Coverage | Not measured |
-| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. |
-| Review | PR #21 review is pending preparation. |
+| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #31 is in progress. |
+| Review | PR #22 review requested from LeGamerr and eidraky. |
 | Remaining defects | Booking, customer scan and handover flows still use prototype data or local-only state. Runner schedule integration remains outstanding. |
 | Blockers | No production Supabase project is configured in this workspace; the existing RLS suite runs against a fresh local Supabase stack in CI. |
 | Next stage | Complete and review Issue #21, then proceed to the next M3 requirement. |
