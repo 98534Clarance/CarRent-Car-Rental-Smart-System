@@ -9,11 +9,11 @@ Updated: 24 December 2026
 | Current branch | `feature/23-booking-persistence` |
 | Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; role-safe Supabase fleet persistence merged in PR #22. Issues #6 and #21 are closed. |
 | Current implementation | Owner bookings, customer selection and runner assignment use Supabase persistence; booking totals and vehicle eligibility are enforced by database trigger; an exclusion constraint prevents overlapping active bookings; Runner schedule uses the safe assigned-only view and omits financial data. |
-| Pull Request | Issue #23 implementation in progress; no PR opened yet. |
+| Pull Request | [#24](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/24), open and awaiting CI/review. |
 | Tests | Flutter suite: 67 passed. `flutter analyze --no-fatal-infos` exited 0 with 20 infos and no warnings/errors. SQL migration and pgTAP checks have not yet run locally; Supabase CLI and Docker are unavailable in this workspace, so CI verification is still required. |
 | Coverage | Not measured |
 | CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #32 passed the RLS tests, Deno checks, Flutter analysis/tests, and Android debug build after retry. Issue #23 SQL CI verification is pending. |
-| Review | Issue #23 has not yet been submitted for review. |
+| Review | PR #24 is open; reviewer requests are pending. |
 | Remaining defects | Customer/document capture and handover persistence remain outstanding. |
 | Blockers | No production Supabase project is configured in this workspace; local Supabase CLI and Docker are unavailable, so migration verification depends on CI. |
 | Next stage | Complete and review Issue #23; then proceed to customer/document capture persistence and the remaining M3 requirements. |
