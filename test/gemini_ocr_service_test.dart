@@ -1,35 +1,140 @@
+import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter_test/flutter_test.dart';
+
 import 'package:carrent_smart_system/services/gemini_ocr_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const _validExtraction = {
+  'full_name': 'TEST CUSTOMER',
+  'ic_or_passport': '900101-13-1234',
+  'license_number': '900101-13-1234',
+  'license_expiry': '2030-01-01',
+  'address': 'Test address',
+  'confidence_score': 0.92,
+};
 
 void main() {
-  group('Issue #7 GeminiOcrService Guardrails', () {
-    test('Blocks scan and triggers manual_fallback when PDPA consent is false',
-        () async {
-      final result = await GeminiOcrService.scanCustomerId(
-        imageBytes: Uint8List.fromList([1, 2, 3]),
-        pdpaConsentConfirmed: false,
-        geminiApiKey: 'dummy-key',
-      );
+  setUp(GeminiOcrService.clearSessionCache);
 
-      expect(result.success, isFalse);
-      expect(result.fallbackToManual, isTrue);
-      expect(result.entryMethod, equals('manual_fallback'));
-      expect(result.message, contains('PDPA 2010'));
+  test('does not invoke the Edge Function without consent', () async {
+    var requests = 0;
+    final service = _service((_) {
+      requests++;
+      return const _Response(_validExtraction);
     });
 
-    test('Parses valid OCR JSON payload into CustomerOcrData', () {
-      final data = CustomerOcrData.fromJson({
-        'full_name': 'AHMAD FAIZ BIN HASSAN',
-        'ic_or_passport': '990412-13-5521',
-        'license_number': '990412-13-5521',
-        'license_expiry': '2028-03-18',
-        'address': 'Taman Desa Ilmu, 94300 Kota Samarahan',
-        'confidence_score': 0.94,
-      });
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: false,
+    );
 
-      expect(data.fullName, equals('AHMAD FAIZ BIN HASSAN'));
-      expect(data.confidenceScore, equals(0.94));
-    });
+    expect(result.success, isFalse);
+    expect(result.fallbackToManual, isTrue);
+    expect(result.message, contains('consent'));
+    expect(requests, 0);
   });
+
+  test('sends a compressed image to the authenticated Edge Function', () async {
+    http.Request? request;
+    final service = _service((value) {
+      request = value;
+      return const _Response(_validExtraction);
+    });
+
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(result.success, isTrue);
+    expect(result.entryMethod, 'ocr');
+    expect(result.data?.fullName, 'TEST CUSTOMER');
+    expect(request!.url.path, '/functions/v1/ai-document-extract');
+    final body = jsonDecode(request!.body) as Map<String, dynamic>;
+    expect(body['mime_type'], 'image/jpeg');
+    expect(body['consent_confirmed'], isTrue);
+    expect(body.containsKey('gemini_api_key'), isFalse);
+  });
+
+  test('uses session memory cache for identical image submissions', () async {
+    var requests = 0;
+    final service = _service((_) {
+      requests++;
+      return const _Response(_validExtraction);
+    });
+    final image = Uint8List.fromList([1, 2, 3]);
+
+    await service.scanCustomerId(
+      imageBytes: image,
+      pdpaConsentConfirmed: true,
+    );
+    final second = await service.scanCustomerId(
+      imageBytes: image,
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(second.success, isTrue);
+    expect(requests, 1);
+  });
+
+  test('unreadable and invalid extraction data use manual fallback', () async {
+    final service = _service((_) => _Response({
+          ..._validExtraction,
+          'confidence_score': 0.2,
+        }));
+
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(result.success, isFalse);
+    expect(result.fallbackToManual, isTrue);
+    expect(result.data?.fullName, 'TEST CUSTOMER');
+  });
+
+  test('daily scan limit falls back with a safe message', () async {
+    final service = _service((_) => const _Response(
+          {'message': 'The daily scan limit has been reached.'},
+          statusCode: 429,
+        ));
+
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(result.success, isFalse);
+    expect(result.message, contains('daily scan limit'));
+  });
+}
+
+class _Response {
+  const _Response(this.body, {this.statusCode = 200});
+
+  final Object? body;
+  final int statusCode;
+}
+
+GeminiOcrService _service(_Response Function(http.Request) handler) {
+  final client = SupabaseClient(
+    'https://ocr-test.supabase.co',
+    'public-test-key',
+    httpClient: MockClient((request) async {
+      final response = handler(request);
+      return http.Response(
+        jsonEncode(response.body),
+        response.statusCode,
+        headers: const {'content-type': 'application/json'},
+        request: request,
+      );
+    }),
+  );
+  return GeminiOcrService(
+    client,
+    compress: (bytes) async => bytes,
+  );
 }

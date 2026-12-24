@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>CarRent uses the camera only when an Owner chooses to scan a customer document.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CarRent reads a customer document photo only when an Owner chooses an image to scan.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

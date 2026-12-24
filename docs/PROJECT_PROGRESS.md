@@ -4,19 +4,19 @@ Updated: 24 December 2026
 
 | Item | Details |
 |---|---|
-| Current stage | Stage 4 – Booking and pricing |
-| Current Issue | #23 – M3: Persist Owner bookings, pricing, and conflict prevention |
-| Current branch | `feature/23-booking-persistence` |
-| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; role-safe Supabase fleet persistence merged in PR #22. Issues #6 and #21 are closed. |
-| Current implementation | Owner bookings, customer selection and runner assignment use Supabase persistence; booking totals and vehicle eligibility are enforced by database trigger; an exclusion constraint prevents overlapping active bookings; Runner schedule uses the safe assigned-only view and omits financial data. |
-| Pull Request | [#24](https://github.com/98534Clarance/CarRent-Car-Rental-Smart-System/pull/24), open and awaiting CI/review. |
-| Tests | Flutter suite: 67 passed. `flutter analyze --no-fatal-infos` exited 0 with 20 infos and no warnings/errors. SQL migration and pgTAP checks have not yet run locally; Supabase CLI and Docker are unavailable in this workspace, so CI verification is still required. |
+| Current stage | Stage 5 – Customer documents and secure OCR |
+| Current Issue | #25 – M3: Persist confirmed customers and secure the document scan flow |
+| Current branch | `feature/25-customer-document-scan` |
+| Completed work | Stage 1 authentication and Owner-managed Runner provisioning merged in PR #19; Runner least-privilege RLS and safe schedule views merged in PR #20; role-safe fleet persistence merged in PR #22; Owner booking persistence, server pricing and overlap prevention merged in PR #24. Issues #6, #21 and #23 are closed. |
+| Current implementation | Merged booking persistence calculates pricing server-side, prevents active booking overlaps, and limits Runner calendars to assigned safe rows. Issue #25 adds Owner-only customer creation, consent and review gates, in-memory image preparation/cache, and a JWT-protected Gemini Edge Function with a database-enforced daily scan limit. |
+| Pull Request | Issue #25 implementation in progress; no PR opened yet. |
+| Tests | Issue #25 local Flutter suite: 75 passed. `flutter analyze --no-fatal-infos` exited 0 with 24 informational notices and no warnings/errors. Deno: 12 existing Runner tests and 10 document-scan tests passed; both Edge Functions type-check. Android debug APK built. Issue #25 pgTAP tests require CI because local Supabase CLI/Docker are unavailable. |
 | Coverage | Not measured |
-| CI/CD | PR #20 runs #27 and #28 passed the 38 pgTAP checks, Deno checks, Flutter analysis/tests, and Android debug build. PR #22 run #32 passed the RLS tests, Deno checks, Flutter analysis/tests, and Android debug build after retry. Issue #23 SQL CI verification is pending. |
-| Review | PR #24 is open; reviewer requests are pending. |
-| Remaining defects | Customer/document capture and handover persistence remain outstanding. |
-| Blockers | No production Supabase project is configured in this workspace; local Supabase CLI and Docker are unavailable, so migration verification depends on CI. |
-| Next stage | Complete and review Issue #23; then proceed to customer/document capture persistence and the remaining M3 requirements. |
+| CI/CD | PR #20 runs #27 and #28 passed database authorization, Deno, Flutter and Android checks. PR #22 run #32 passed after retry. PR #24 run #36 passed database authorization and Flutter/Deno/Android checks. Issue #25 CI is pending. |
+| Review | PR #24 merged; Issue #25 is open and under implementation. |
+| Remaining defects | Customer/document capture and handover persistence remain outstanding; test documentation and User Manual requirements also need M3 review. |
+| Blockers | No production Supabase project is configured in this workspace. Local Supabase CLI and Docker are unavailable; database checks run in CI. |
+| Next stage | Complete Issue #25, then persist role-safe handover logs and finish M3 test/documentation requirements. |
 
 ## M3 RLS audit findings (resolved by PR #20)
 
