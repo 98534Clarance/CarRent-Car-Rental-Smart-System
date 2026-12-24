@@ -332,7 +332,7 @@ class _NewBookingDialogState extends State<_NewBookingDialog> {
         vehicleName: '${_selectedCar.brand} ${_selectedCar.model}',
         pickupDate: start,
         returnDate: end,
-        totalPrice: _selectedCar.dailyRate * _days,
+        totalPrice: _selectedCar.dailyRate! * _days,
         status: 'confirmed',
         assignedRunner: 'Akmal',
       ),
@@ -381,7 +381,7 @@ class _NewBookingDialogState extends State<_NewBookingDialog> {
             ),
             child: Text(
               'Pick-up: ${_fmt(widget.pickupDate)} · $_days Days '
-              '(RM ${(_selectedCar.dailyRate * _days).toStringAsFixed(0)})',
+              '(RM ${(_selectedCar.dailyRate! * _days).toStringAsFixed(0)})',
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,

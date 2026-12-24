@@ -5,6 +5,7 @@ import 'package:carrent_smart_system/models/user_profile.dart';
 import 'package:carrent_smart_system/repositories/auth_repository.dart';
 import 'package:carrent_smart_system/repositories/session_repository.dart';
 import 'package:carrent_smart_system/repositories/user_profile_repository.dart';
+import 'package:carrent_smart_system/repositories/vehicle_repository.dart';
 import 'package:carrent_smart_system/screens/booking_calendar_screen.dart';
 import 'package:carrent_smart_system/screens/vehicle_list_detail_screen.dart';
 import 'package:carrent_smart_system/theme/app_theme.dart';
@@ -81,6 +82,100 @@ class _FakeSessionRepository implements SessionRepository {
       });
 }
 
+class _FakeVehicleRepository implements VehicleRepository {
+  _FakeVehicleRepository()
+      : vehicles = [
+          Vehicle(
+            id: '1',
+            plateNumber: 'QAA 1111',
+            brand: 'Perodua',
+            model: 'Myvi 1.5 AV',
+            year: 2023,
+            color: 'Granite Grey',
+            dailyRate: 120,
+            currentMileage: 31420,
+            status: 'available',
+          ),
+          Vehicle(
+            id: '2',
+            plateNumber: 'QAA 2222',
+            brand: 'Honda',
+            model: 'City RS',
+            year: 2022,
+            color: 'Platinum White',
+            dailyRate: 180,
+            currentMileage: 48905,
+            status: 'rented',
+          ),
+        ];
+
+  final List<Vehicle> vehicles;
+  UserRole? requestedRole;
+  Object? loadError;
+
+  @override
+  Future<List<Vehicle>> listForRole(UserRole role) async {
+    requestedRole = role;
+    if (loadError != null) throw loadError!;
+    if (role == UserRole.runner) {
+      return vehicles
+          .map((vehicle) => Vehicle(
+                id: vehicle.id,
+                plateNumber: vehicle.plateNumber,
+                brand: vehicle.brand,
+                model: vehicle.model,
+                year: vehicle.year,
+                color: vehicle.color,
+                currentMileage: vehicle.currentMileage,
+                status: vehicle.status,
+              ))
+          .toList();
+    }
+    return List.of(vehicles);
+  }
+
+  @override
+  Future<Vehicle> saveOwnerVehicle(Vehicle vehicle) async {
+    final saved = Vehicle(
+      id: vehicle.id ?? 'created-${vehicles.length}',
+      plateNumber: vehicle.plateNumber,
+      brand: vehicle.brand,
+      model: vehicle.model,
+      year: vehicle.year,
+      color: vehicle.color,
+      dailyRate: vehicle.dailyRate,
+      currentMileage: vehicle.currentMileage,
+      status: vehicle.status,
+    );
+    final index = vehicles.indexWhere((item) => item.id == saved.id);
+    if (index < 0) {
+      vehicles.insert(0, saved);
+    } else {
+      vehicles[index] = saved;
+    }
+    return saved;
+  }
+
+  @override
+  Future<void> retireOwnerVehicle(String id) async {
+    final index = vehicles.indexWhere((item) => item.id == id);
+    if (index >= 0) {
+      final vehicle = vehicles[index];
+      vehicles[index] = Vehicle(
+        id: vehicle.id,
+        plateNumber: vehicle.plateNumber,
+        brand: vehicle.brand,
+        model: vehicle.model,
+        year: vehicle.year,
+        color: vehicle.color,
+        dailyRate: vehicle.dailyRate,
+        currentMileage: vehicle.currentMileage,
+        status: 'retired',
+      );
+    }
+  }
+}
+
 Widget _loginApp(
   _FakeAuthRepository authRepository, {
   Session? session,
@@ -103,6 +198,7 @@ Widget _loginApp(
       Provider<SessionRepository>(
         create: (_) => sessions,
       ),
+      Provider<VehicleRepository>(create: (_) => _FakeVehicleRepository()),
     ],
     child: const CarRentApp(),
   );
@@ -132,11 +228,15 @@ UserProfile _profile(String userId, String role, {bool active = true}) =>
 Widget _navigationApp(
   UserRole role, {
   _FakeAuthRepository? authRepository,
+  _FakeVehicleRepository? vehicleRepository,
 }) {
   return Provider<AuthRepository>.value(
     value: authRepository ?? _FakeAuthRepository(),
-    child: MaterialApp(
-      home: MainNavigationShell(initialRole: role),
+    child: Provider<VehicleRepository>(
+      create: (_) => vehicleRepository ?? _FakeVehicleRepository(),
+      child: MaterialApp(
+        home: MainNavigationShell(initialRole: role),
+      ),
     ),
   );
 }
@@ -324,8 +424,8 @@ void main() {
             .widget<VehicleListDetailScreen>(
                 find.byType(VehicleListDetailScreen))
             .vehicles
-            .any((vehicle) => vehicle.id == '1'),
-        isFalse,
+            .any((vehicle) => vehicle.id == '1' && vehicle.status == 'retired'),
+        isTrue,
       );
     });
 
@@ -860,15 +960,43 @@ void main() {
     testWidgets('runner does not see owner-only dashboard controls',
         (WidgetTester tester) async {
       await tester.pumpWidget(_navigationApp(UserRole.runner));
+      await tester.pumpAndSettle();
 
       expect(find.text('Runner Operations'), findsOneWidget);
       expect(find.text('Monthly Revenue (Owner View)'), findsNothing);
       expect(find.text('Add Vehicle'), findsNothing);
+
+      await tester.tap(find.text('Fleet'));
+      await tester.pumpAndSettle();
+      expect(find.text('QAA 1111'), findsOneWidget);
+      expect(find.textContaining('RM 120'), findsNothing);
+      expect(find.text('Retire'), findsNothing);
+      expect(find.text('Add car'), findsNothing);
+    });
+
+    testWidgets('fleet load failures show a safe message and allow retry',
+        (WidgetTester tester) async {
+      final vehicles = _FakeVehicleRepository()
+        ..loadError =
+            const VehicleRepositoryException('Temporary fleet failure');
+      await tester.pumpWidget(
+        _navigationApp(UserRole.owner, vehicleRepository: vehicles),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fleet'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Temporary fleet failure'), findsOneWidget);
+      vehicles.loadError = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('QAA 1111'), findsOneWidget);
     });
 
     testWidgets('navigates between Home, Fleet, and Booking Calendar tabs',
         (WidgetTester tester) async {
       await tester.pumpWidget(_navigationApp(UserRole.owner));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Fleet'));
       await tester.pumpAndSettle();
