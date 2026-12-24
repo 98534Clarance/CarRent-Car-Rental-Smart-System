@@ -9,6 +9,32 @@ on:
       - main
 
 jobs:
+  database-rls:
+    name: Supabase RLS Authorization Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      - name: Validate Supabase configuration
+        run: supabase config validate
+
+      - name: Start local Supabase
+        run: supabase start
+
+      - name: Run database authorization tests
+        run: supabase test db
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
+
   flutter-check:
     name: Flutter Build, Analyze and Test
     runs-on: ubuntu-latest
