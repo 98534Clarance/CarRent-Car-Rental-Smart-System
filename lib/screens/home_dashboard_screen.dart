@@ -5,18 +5,20 @@ class HomeDashboardScreen extends StatelessWidget {
   final UserRole role;
   final List<Vehicle> vehicles;
   final List<BookingItem> bookings;
-  final VoidCallback onToggleRole;
+  final VoidCallback onLogout;
   final ValueChanged<int> onNavigateTab;
   final VoidCallback onOpenAddVehicle;
+  final VoidCallback onOpenCreateRunner;
 
   const HomeDashboardScreen({
     super.key,
     required this.role,
     required this.vehicles,
     required this.bookings,
-    required this.onToggleRole,
+    required this.onLogout,
     required this.onNavigateTab,
     required this.onOpenAddVehicle,
+    required this.onOpenCreateRunner,
   });
 
   @override
@@ -53,18 +55,10 @@ class HomeDashboardScreen extends StatelessWidget {
                   ),
                 ],
               ),
-              ActionChip(
-                label: Text(
-                  isOwner ? 'Owner ⇄' : 'Runner ⇄',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: isOwner ? AppColors.availText : AppColors.rentedText,
-                  ),
-                ),
-                backgroundColor:
-                    isOwner ? AppColors.availBg : AppColors.rentedBg,
-                onPressed: onToggleRole,
+              IconButton(
+                tooltip: 'Sign out',
+                onPressed: onLogout,
+                icon: const Icon(Icons.logout),
               ),
             ],
           ),
@@ -195,6 +189,30 @@ class HomeDashboardScreen extends StatelessWidget {
               ],
             ],
           ),
+          if (isOwner) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: const BorderSide(color: AppColors.primary),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: const Text('Create Runner'),
+                    onPressed: onOpenCreateRunner,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(child: SizedBox()),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
 
           // Today's Schedule Preview
