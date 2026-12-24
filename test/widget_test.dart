@@ -54,9 +54,11 @@ class _FakeUserProfileRepository implements UserProfileRepository {
   final UserProfile? profile;
   final Object? error;
   Future<UserProfile?> Function(String userId)? lookup;
+  int calls = 0;
 
   @override
   Future<UserProfile?> getById(String userId) async {
+    calls++;
     if (lookup != null) return lookup!(userId);
     if (error != null) throw error!;
     return profile;
@@ -172,6 +174,45 @@ void main() {
       expect(authRepository.email, 'user@example.com');
       expect(authRepository.password, 'password');
       expect(find.text('Invalid credentials'), findsOneWidget);
+    });
+
+    testWidgets('shows inactive account feedback after one profile check',
+        (tester) async {
+      final sessionChanges = StreamController<Session?>.broadcast();
+      addTearDown(sessionChanges.close);
+      final sessions = _FakeSessionRepository(null, sessionChanges.stream);
+      final profiles = _FakeUserProfileRepository(
+        _profile('owner-id', 'owner', active: false),
+        null,
+      );
+      final auth = _FakeAuthRepository()
+        ..signInResult = () async {
+          final session = _session('owner-id', 'inactive-token');
+          sessions.currentSession = session;
+          sessionChanges.add(session);
+          return AuthResponse(session: session, user: session.user);
+        };
+
+      await tester.pumpWidget(
+        _loginApp(
+          auth,
+          sessionRepository: sessions,
+          profileRepository: profiles,
+        ),
+      );
+      await tester.enterText(find.byType(TextField).first, 'user@example.com');
+      await tester.enterText(find.byType(TextField).last, 'password');
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(profiles.calls, 1);
+      expect(auth.signOutCalls, 1);
+      expect(
+        find.text(
+          'Account profile is missing, inactive, or invalid. Contact the owner.',
+        ),
+        findsOneWidget,
+      );
     });
   });
 

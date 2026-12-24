@@ -106,6 +106,7 @@ class _AuthGateState extends State<AuthGate> {
   bool _profileInvalid = false;
   bool _signingOut = false;
   bool _signOutFailed = false;
+  String? _loginMessage;
   int _sessionGeneration = 0;
   int _profileRequest = 0;
   int _signOutRequest = 0;
@@ -149,6 +150,7 @@ class _AuthGateState extends State<AuthGate> {
         _sessionGeneration++;
         _profileInvalid = false;
         if (session != null) {
+          _loginMessage = null;
           _signOutRequest++;
           _signingOut = false;
           _signOutFailed = false;
@@ -186,7 +188,11 @@ class _AuthGateState extends State<AuthGate> {
     final validRole = profile?.role == 'owner' || profile?.role == 'runner';
 
     if (profile == null || !profile.isActive || !validRole) {
-      setState(() => _profileInvalid = true);
+      setState(() {
+        _profileInvalid = true;
+        _loginMessage =
+            'Account profile is missing, inactive, or invalid. Contact the owner.';
+      });
       await _signOut(authRepository);
       return null;
     }
@@ -279,7 +285,7 @@ class _AuthGateState extends State<AuthGate> {
         context.read<AuthRepository>(),
         context.read<SessionRepository>(),
       ),
-      child: const LoginScreen(),
+      child: LoginScreen(initialMessage: _loginMessage),
     );
   }
 

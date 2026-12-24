@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../repositories/create_runner_repository.dart';
+import '../repositories/session_repository.dart';
+import '../repositories/user_profile_repository.dart';
 import '../theme/app_theme.dart';
 
 class CreateRunnerScreen extends StatefulWidget {
@@ -12,12 +14,46 @@ class CreateRunnerScreen extends StatefulWidget {
 }
 
 class _CreateRunnerScreenState extends State<CreateRunnerScreen> {
+  static const _profileTimeout = Duration(seconds: 20);
+
   final _formKey = GlobalKey<FormState>();
   final _fullNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   bool _isSubmitting = false;
+  Future<bool>? _ownerAccess;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ownerAccess != null) return;
+
+    final session = context.read<SessionRepository>().currentSession;
+    if (session == null) {
+      _ownerAccess = Future.value(false);
+      return;
+    }
+
+    _ownerAccess = _verifyOwnerAccess(
+      context.read<UserProfileRepository>(),
+      session.user.id,
+    );
+  }
+
+  Future<bool> _verifyOwnerAccess(
+    UserProfileRepository profiles,
+    String userId,
+  ) async {
+    try {
+      final profile = await profiles.getById(userId).timeout(_profileTimeout);
+      return profile?.id == userId &&
+          profile?.role == 'owner' &&
+          profile?.isActive == true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void dispose() {
@@ -42,6 +78,11 @@ class _CreateRunnerScreenState extends State<CreateRunnerScreen> {
           );
 
       if (!mounted) return;
+      _formKey.currentState?.reset();
+      _fullNameCtrl.clear();
+      _emailCtrl.clear();
+      _passwordCtrl.clear();
+      _phoneCtrl.clear();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Runner account created successfully.')),
       );
@@ -71,6 +112,38 @@ class _CreateRunnerScreenState extends State<CreateRunnerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _ownerAccess,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            backgroundColor: AppColors.bgSurface,
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.data != true) {
+          return Scaffold(
+            backgroundColor: AppColors.bgSurface,
+            appBar: AppBar(backgroundColor: AppColors.bgSurface),
+            body: const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Only an active Owner can create Runner accounts.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          );
+        }
+
+        return _buildForm();
+      },
+    );
+  }
+
+  Widget _buildForm() {
     return Scaffold(
       backgroundColor: AppColors.bgSurface,
       appBar: AppBar(

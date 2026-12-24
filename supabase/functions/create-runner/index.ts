@@ -1,5 +1,7 @@
 import { withSupabase } from "@supabase/server";
+import { mapCreateUserFailure } from "./auth_error.ts";
 import { isActiveOwner } from "./authorization.ts";
+import { isValidRunnerEmail, isValidRunnerPhone } from "./input_validation.ts";
 
 function safePostgrestCode(code: string | undefined): string {
   return code && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(code)
@@ -57,6 +59,7 @@ export default {
       ? input.email.trim().toLowerCase()
       : undefined;
     const password = input.password;
+    const phoneValue = input.phone;
     const phone = typeof input.phone === "string"
       ? input.phone.trim()
       : undefined;
@@ -65,11 +68,13 @@ export default {
       !fullName ||
       fullName.length > 200 ||
       !email ||
-      email.length > 320 ||
+      !isValidRunnerEmail(email) ||
       !password ||
       typeof password !== "string" ||
-      !email.includes("@") ||
-      password.length < 8
+      password.length < 8 ||
+      (phoneValue !== undefined && phoneValue !== null &&
+        typeof phoneValue !== "string") ||
+      (phone !== undefined && phone.length > 0 && !isValidRunnerPhone(phone))
     ) {
       return Response.json(
         {
@@ -114,8 +119,11 @@ export default {
     } catch {
       console.error("Auth account creation failed unexpectedly.");
       return Response.json(
-        { error: "Unable to create account. Check the email and try again." },
-        { status: 500 },
+        {
+          error:
+            "Unable to create the account right now. Please try again later.",
+        },
+        { status: 502 },
       );
     }
 
@@ -131,9 +139,10 @@ export default {
           ? status
           : "unavailable",
       });
+      const failure = mapCreateUserFailure(authError);
       return Response.json(
-        { error: "Unable to create account. Check the email and try again." },
-        { status: 409 },
+        { error: failure.message },
+        { status: failure.status },
       );
     }
 

@@ -5,10 +5,11 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../repositories/auth_repository.dart';
-import '../repositories/user_profile_repository.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.initialMessage});
+
+  final String? initialMessage;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -21,6 +22,12 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   String? _errorMessage;
 
+  @override
+  void initState() {
+    super.initState();
+    _errorMessage = widget.initialMessage;
+  }
+
   Future<void> _signIn() async {
     setState(() {
       _isLoading = true;
@@ -29,45 +36,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final authRepository = context.read<AuthRepository>();
-      final userProfileRepository = context.read<UserProfileRepository>();
       final response = await authRepository.signIn(
         email: _emailController.text,
         password: _passwordController.text,
       );
 
-      final user = response.user;
-      if (user == null) {
-        throw Exception('Login failed.');
-      }
-
-      final profile = await userProfileRepository.getById(user.id);
-
-      if (profile == null || !profile.isActive) {
-        await authRepository.signOut();
-
-        if (mounted) {
-          setState(() {
-            _errorMessage = 'Account not found or inactive. Contact the owner.';
-          });
-        }
-        return;
-      }
-
-      final role = switch (profile.role) {
-        'owner' => UserRole.owner,
-        'runner' => UserRole.runner,
-        _ => null,
-      };
-
-      if (role == null) {
-        await authRepository.signOut();
-
-        if (mounted) {
-          setState(() {
-            _errorMessage = 'Invalid account role. Contact the owner.';
-          });
-        }
-        return;
+      if (response.user == null || response.session == null) {
+        throw const AuthException('Unable to sign in. Please try again.');
       }
 
       if (!mounted) return;

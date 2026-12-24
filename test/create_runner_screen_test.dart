@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:carrent_smart_system/repositories/create_runner_repository.dart';
+import 'package:carrent_smart_system/models/user_profile.dart';
+import 'package:carrent_smart_system/repositories/session_repository.dart';
+import 'package:carrent_smart_system/repositories/user_profile_repository.dart';
 import 'package:carrent_smart_system/screens/create_runner_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +55,74 @@ class _FakeCreateRunnerRepository extends CreateRunnerRepository {
     calls++;
     return completion.future;
   }
+}
+
+class _TestSessionRepository implements SessionRepository {
+  _TestSessionRepository(this.currentSession);
+
+  @override
+  final Session? currentSession;
+
+  @override
+  Stream<Session?> get sessionChanges => const Stream<Session?>.empty();
+}
+
+class _TestUserProfileRepository implements UserProfileRepository {
+  _TestUserProfileRepository(this.profile);
+
+  final UserProfile? profile;
+  int calls = 0;
+
+  @override
+  Future<UserProfile?> getById(String userId) async {
+    calls++;
+    return profile?.id == userId ? profile : null;
+  }
+}
+
+Session _ownerSession() => Session(
+      accessToken: 'test-token',
+      tokenType: 'bearer',
+      user: const User(
+        id: 'owner-id',
+        appMetadata: {},
+        userMetadata: {},
+        aud: 'authenticated',
+        createdAt: '2026-12-23T00:00:00Z',
+      ),
+    );
+
+UserProfile _profile(String role, {bool active = true}) => UserProfile(
+      id: 'owner-id',
+      fullName: 'Test User',
+      email: 'owner@example.com',
+      role: role,
+      isActive: active,
+    );
+
+Widget _runnerApp(
+  CreateRunnerRepository repository, {
+  Session? session,
+  UserProfile? profile,
+  bool sessionAvailable = true,
+  bool profileAvailable = true,
+}) {
+  return MultiProvider(
+    providers: [
+      Provider<CreateRunnerRepository>.value(value: repository),
+      Provider<SessionRepository>.value(
+        value: _TestSessionRepository(
+          sessionAvailable ? session ?? _ownerSession() : null,
+        ),
+      ),
+      Provider<UserProfileRepository>.value(
+        value: _TestUserProfileRepository(
+          profileAvailable ? profile ?? _profile('owner') : null,
+        ),
+      ),
+    ],
+    child: const MaterialApp(home: CreateRunnerScreen()),
+  );
 }
 
 Future<void> _submitRunnerForm(WidgetTester tester) async {
@@ -127,12 +198,8 @@ void main() {
     final repository = CreateRunnerRepository(
       _SupabaseWithFunctions(_FailingFunctionsClient(error)),
     );
-    await tester.pumpWidget(
-      Provider<CreateRunnerRepository>.value(
-        value: repository,
-        child: const MaterialApp(home: CreateRunnerScreen()),
-      ),
-    );
+    await tester.pumpWidget(_runnerApp(repository));
+    await tester.pumpAndSettle();
 
     await _submitRunnerForm(tester);
     await tester.pump();
@@ -151,18 +218,73 @@ void main() {
     );
   });
 
+  testWidgets('blocks direct navigation for a Runner', (tester) async {
+    final repository = _FakeCreateRunnerRepository(_FakeSupabaseClient());
+    await tester.pumpWidget(
+      _runnerApp(repository, profile: _profile('runner')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Only an active Owner can create Runner accounts.'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+    expect(repository.calls, 0);
+  });
+
+  testWidgets('blocks direct navigation for an inactive Owner', (tester) async {
+    final repository = _FakeCreateRunnerRepository(_FakeSupabaseClient());
+    await tester.pumpWidget(
+      _runnerApp(repository, profile: _profile('owner', active: false)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Only an active Owner can create Runner accounts.'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+  });
+
+  testWidgets('blocks direct navigation when the session is missing',
+      (tester) async {
+    final repository = _FakeCreateRunnerRepository(_FakeSupabaseClient());
+    await tester.pumpWidget(
+      _runnerApp(repository, sessionAvailable: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Only an active Owner can create Runner accounts.'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+  });
+
+  testWidgets('blocks direct navigation when the profile is missing',
+      (tester) async {
+    final repository = _FakeCreateRunnerRepository(_FakeSupabaseClient());
+    await tester.pumpWidget(
+      _runnerApp(repository, profileAvailable: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Only an active Owner can create Runner accounts.'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+  });
+
   for (final fails in [false, true]) {
     testWidgets(
       'disables the form during submission and re-enables it after '
       '${fails ? 'failure' : 'success'}',
       (tester) async {
         final repository = _FakeCreateRunnerRepository(_FakeSupabaseClient());
-        await tester.pumpWidget(
-          Provider<CreateRunnerRepository>.value(
-            value: repository,
-            child: const MaterialApp(home: CreateRunnerScreen()),
-          ),
-        );
+        await tester.pumpWidget(_runnerApp(repository));
+        await tester.pumpAndSettle();
 
         final fields = find.byType(TextFormField);
         await _submitRunnerForm(tester);
@@ -209,6 +331,14 @@ void main() {
               : 'Runner account created successfully.'),
           findsOneWidget,
         );
+        if (!fails) {
+          expect(
+            tester
+                .widgetList<TextFormField>(fields)
+                .every((field) => field.controller!.text.isEmpty),
+            isTrue,
+          );
+        }
       },
     );
   }

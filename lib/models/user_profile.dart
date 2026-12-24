@@ -14,12 +14,25 @@ class UserProfile {
   final bool isActive;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    String requiredString(String key) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('User profile field "$key" is invalid.');
+      }
+      return value;
+    }
+
+    final active = json['is_active'];
+    if (active is! bool) {
+      throw const FormatException('User profile field "is_active" is invalid.');
+    }
+
     return UserProfile(
-      id: json['id'] as String,
-      fullName: json['full_name'] as String,
-      email: json['email'] as String,
-      role: json['role'] as String,
-      isActive: json['is_active'] as bool,
+      id: requiredString('id'),
+      fullName: requiredString('full_name'),
+      email: requiredString('email'),
+      role: requiredString('role'),
+      isActive: active,
     );
   }
 }
