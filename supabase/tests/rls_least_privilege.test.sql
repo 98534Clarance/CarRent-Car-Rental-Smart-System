@@ -166,7 +166,11 @@ insert into public.handovers (
   runner_id,
   type,
   odometer_reading,
-  fuel_level_percent
+  fuel_level_percent,
+  runner_signature,
+  customer_signature,
+  signed_at,
+  customer_acknowledged
 )
 values
   (
@@ -175,7 +179,11 @@ values
     '10000000-0000-0000-0000-000000000002',
     'pickup',
     1000,
-    80
+    80,
+    'runner-signature-test',
+    'customer-signature-test',
+    now(),
+    true
   ),
   (
     '50000000-0000-0000-0000-000000000002',
@@ -183,7 +191,11 @@ values
     '10000000-0000-0000-0000-000000000003',
     'pickup',
     1000,
-    80
+    80,
+    'runner-signature-test',
+    'customer-signature-test',
+    now(),
+    true
   );
 
 -- Anonymous access is denied at the row and view privilege boundaries.
@@ -261,11 +273,11 @@ select throws_ok(
   'Runner cannot create bookings'
 );
 select lives_ok(
-  $$insert into public.handovers (booking_id, runner_id, type, odometer_reading, fuel_level_percent) values ('40000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'return', 1100, 60)$$,
+  $$insert into public.handovers (booking_id, runner_id, type, odometer_reading, fuel_level_percent, runner_signature, customer_signature, signed_at, customer_acknowledged) values ('40000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'return', 1100, 60, 'runner-signature-test', 'customer-signature-test', now(), true)$$,
   'Runner can record a handover for an assigned booking'
 );
 select throws_ok(
-  $$insert into public.handovers (booking_id, runner_id, type, odometer_reading, fuel_level_percent) values ('40000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'return', 1100, 60)$$,
+  $$insert into public.handovers (booking_id, runner_id, type, odometer_reading, fuel_level_percent, runner_signature, customer_signature, signed_at, customer_acknowledged) values ('40000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'return', 1100, 60, 'runner-signature-test', 'customer-signature-test', now(), true)$$,
   '42501',
   'new row violates row-level security policy for table "handovers"',
   'Runner cannot record a handover for another Runner booking'
