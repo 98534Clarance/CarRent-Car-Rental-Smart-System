@@ -22,6 +22,7 @@ import 'repositories/create_runner_repository.dart';
 import 'repositories/user_profile_repository.dart';
 import 'repositories/vehicle_repository.dart';
 import 'repositories/booking_repository.dart';
+import 'repositories/handover_repository.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,6 +68,10 @@ class AppStartupGate extends StatelessWidget {
           Provider<BookingRepository>(
             create: (context) =>
                 SupabaseBookingRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<HandoverRepository>(
+            create: (context) =>
+                SupabaseHandoverRepository(context.read<SupabaseClient>()),
           ),
         ],
         child: const CarRentApp(),
