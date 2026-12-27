@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -37,12 +38,15 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
   bool _scanning = false;
   bool _saving = false;
   bool _ocrVerified = false;
+  int _consentVersion = 0;
+  MemoryImage? _previewImage;
   String _entryMethod = 'manual_fallback';
   String? _message;
   bool _messageIsError = false;
 
   @override
   void dispose() {
+    _clearPreview();
     _nameCtrl.dispose();
     _icCtrl.dispose();
     _licNoCtrl.dispose();
@@ -74,10 +78,18 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
       return;
     }
 
+    final consentVersion = _consentVersion;
     try {
       final bytes = await _pickImage(source);
-      if (bytes == null || !mounted) return;
+      if (bytes == null ||
+          !mounted ||
+          !_pdpaConsent ||
+          consentVersion != _consentVersion) {
+        return;
+      }
       setState(() {
+        _clearPreview();
+        _previewImage = MemoryImage(bytes);
         _scanning = true;
         _message = 'Preparing a private image for Owner review…';
         _messageIsError = false;
@@ -158,7 +170,8 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
               entryMethod: _entryMethod,
             ),
           );
-      _clearForm();
+      if (!mounted) return;
+      setState(_clearForm);
       await widget.onCustomerSaved?.call();
       if (!mounted) return;
       setState(() {
@@ -180,6 +193,7 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
   }
 
   void _clearForm() {
+    _clearPreview();
     _nameCtrl.clear();
     _icCtrl.clear();
     _licNoCtrl.clear();
@@ -189,6 +203,12 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
     _ocrVerified = false;
     _entryMethod = 'manual_fallback';
     _dataReviewed = false;
+  }
+
+  void _clearPreview() {
+    final image = _previewImage;
+    _previewImage = null;
+    if (image != null) unawaited(image.evict());
   }
 
   @override
@@ -212,7 +232,13 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
               value: _pdpaConsent,
               onChanged: _scanning || _saving
                   ? null
-                  : (value) => setState(() => _pdpaConsent = value ?? false),
+                  : (value) => setState(() {
+                        _pdpaConsent = value ?? false;
+                        if (!_pdpaConsent) {
+                          _consentVersion++;
+                          _clearPreview();
+                        }
+                      }),
               title: const Text('Customer consent confirmed'),
               subtitle: const Text(
                 'Consent is required before a document image is sent for scanning or customer details are saved.',
@@ -248,6 +274,23 @@ class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
                 ),
               ],
             ),
+            if (_previewImage != null) ...[
+              const SizedBox(height: 12),
+              Text('Selected document',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                height: 180,
+                child: Image(
+                  image: _previewImage!,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Selected customer document',
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Center(child: Text('Image preview unavailable.')),
+                ),
+              ),
+            ],
             if (_scanning) ...[
               const SizedBox(height: 8),
               const LinearProgressIndicator(),

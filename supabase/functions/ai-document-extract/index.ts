@@ -25,7 +25,7 @@ export default {
       geminiKey: Deno.env.get("GEMINI_API_KEY"),
       fetchGemini: async (imageBase64, apiKey) => {
         const endpoint =
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
         const response = await fetch(endpoint, {
           method: "POST",
           signal: AbortSignal.timeout(20_000),
@@ -49,7 +49,10 @@ export default {
             },
           }),
         });
-        if (!response.ok) throw new Error("Gemini request failed.");
+        if (!response.ok) {
+          console.error("Gemini request failed.", { status: response.status });
+          throw new Error("Gemini request failed.");
+        }
         return await response.json();
       },
     });

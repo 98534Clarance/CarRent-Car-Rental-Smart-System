@@ -13,6 +13,7 @@ export async function handleDocumentScan(
   userId: string | null,
   deps: ScanDependencies,
 ): Promise<Response> {
+  const requestStarted = performance.now();
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed." }, { status: 405 });
   }
@@ -75,10 +76,16 @@ export async function handleDocumentScan(
     );
   }
 
+  const providerStarted = performance.now();
+  console.info("OCR diagnostics: provider request started.", {
+    preparation_ms: Math.round(providerStarted - requestStarted),
+  });
   try {
-    const extraction = parseGeminiPayload(
-      await deps.fetchGemini(imageBase64, deps.geminiKey),
-    );
+    const payload = await deps.fetchGemini(imageBase64, deps.geminiKey);
+    console.info("OCR diagnostics: provider responded.", {
+      provider_ms: Math.round(performance.now() - providerStarted),
+    });
+    const extraction = parseGeminiPayload(payload);
     if (!extraction) {
       return Response.json(
         {
@@ -88,7 +95,15 @@ export async function handleDocumentScan(
       );
     }
     return Response.json(extraction, { status: 200 });
-  } catch {
+  } catch (error) {
+    const timedOut = error instanceof DOMException &&
+      error.name === "TimeoutError";
+    console.warn(
+      timedOut
+        ? "OCR diagnostics: provider timed out."
+        : "OCR diagnostics: provider request failed.",
+      { provider_ms: Math.round(performance.now() - providerStarted) },
+    );
     return Response.json(
       { error: "The scan service is unavailable. Continue with manual entry." },
       { status: 502 },

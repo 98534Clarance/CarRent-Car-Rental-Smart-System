@@ -96,6 +96,39 @@ void main() {
     expect(result.data?.fullName, 'TEST CUSTOMER');
   });
 
+  test('missing licence expiry keeps extracted details for manual entry',
+      () async {
+    final service = _service((_) => _Response({
+          ..._validExtraction,
+          'license_expiry': '',
+        }));
+
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(result.fallbackToManual, isTrue);
+    expect(result.entryMethod, 'manual_fallback');
+    expect(result.data?.fullName, 'TEST CUSTOMER');
+  });
+
+  test('unreadable document response explains manual fallback', () async {
+    final service = _service((_) => const _Response(
+          {'error': 'The document could not be read.'},
+          statusCode: 422,
+        ));
+
+    final result = await service.scanCustomerId(
+      imageBytes: Uint8List.fromList([1, 2, 3]),
+      pdpaConsentConfirmed: true,
+    );
+
+    expect(result.fallbackToManual, isTrue);
+    expect(result.message, contains('could not be read'));
+    expect(result.message, isNot(contains('unavailable')));
+  });
+
   test('daily scan limit falls back with a safe message', () async {
     final service = _service((_) => const _Response(
           {'message': 'The daily scan limit has been reached.'},

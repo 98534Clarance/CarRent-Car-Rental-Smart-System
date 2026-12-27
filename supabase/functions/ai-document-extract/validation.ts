@@ -50,11 +50,13 @@ export function parseCustomerExtraction(
     typeof input[key] === "string" && (input[key] as string).length <= 500
       ? input[key] as string
       : null;
+  const optionalStringField = (key: string) =>
+    input[key] == null ? "" : stringField(key);
   const fullName = stringField("full_name");
   const icOrPassport = stringField("ic_or_passport");
-  const licenseNumber = stringField("license_number");
-  const licenseExpiry = stringField("license_expiry");
-  const address = stringField("address");
+  const licenseNumber = optionalStringField("license_number");
+  const licenseExpiry = optionalStringField("license_expiry");
+  const address = optionalStringField("address");
   const confidence = input.confidence_score;
   if (
     fullName === null || icOrPassport === null || licenseNumber === null ||
@@ -80,21 +82,48 @@ export function parseGeminiPayload(
   if (
     payload === null || typeof payload !== "object" || Array.isArray(payload)
   ) {
+    console.warn("OCR response rejected: invalid response structure.");
     return null;
   }
   const candidates = (payload as Record<string, unknown>).candidates;
-  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    console.warn("OCR response rejected: no candidate.");
+    return null;
+  }
   const candidate = candidates[0];
-  if (candidate === null || typeof candidate !== "object") return null;
+  if (candidate === null || typeof candidate !== "object") {
+    console.warn("OCR response rejected: invalid candidate.");
+    return null;
+  }
   const content = (candidate as Record<string, unknown>).content;
-  if (content === null || typeof content !== "object") return null;
+  if (content === null || typeof content !== "object") {
+    console.warn("OCR response rejected: no candidate content.");
+    return null;
+  }
   const parts = (content as Record<string, unknown>).parts;
-  if (!Array.isArray(parts) || parts.length === 0) return null;
-  const text = (parts[0] as Record<string, unknown>)?.text;
-  if (typeof text !== "string") return null;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    console.warn("OCR response rejected: no content parts.");
+    return null;
+  }
+  const text = parts
+    .filter((part): part is { text: string; thought?: boolean } =>
+      part !== null && typeof part === "object" &&
+      part.thought !== true && typeof part.text === "string"
+    )
+    .map((part) => part.text)
+    .join("");
+  if (!text) {
+    console.warn("OCR response rejected: no final text.");
+    return null;
+  }
   try {
-    return parseCustomerExtraction(JSON.parse(text));
+    const extraction = parseCustomerExtraction(JSON.parse(text));
+    if (!extraction) {
+      console.warn("OCR response rejected: invalid fields or confidence.");
+    }
+    return extraction;
   } catch {
+    console.warn("OCR response rejected: invalid JSON.");
     return null;
   }
 }

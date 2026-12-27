@@ -129,3 +129,61 @@ Deno.test("maps provider failures to a generic response", async () => {
     throw new Error("Expected a generic provider failure response.");
   }
 });
+
+Deno.test("reports provider timeouts without logging sensitive details", async () => {
+  const warnings: unknown[][] = [];
+  const previousWarn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args);
+  try {
+    const response = await handleDocumentScan(
+      request(imageRequest),
+      "caller-id",
+      dependencies({
+        fetchGemini: async () => {
+          throw new DOMException("private customer data", "TimeoutError");
+        },
+      }),
+    );
+    if (
+      response.status !== 502 || warnings.length !== 1 ||
+      warnings[0][0] !== "OCR diagnostics: provider timed out." ||
+      typeof (warnings[0][1] as { provider_ms?: unknown }).provider_ms !==
+        "number" ||
+      JSON.stringify(warnings).includes("private customer data")
+    ) {
+      throw new Error("Expected a safe timeout diagnostic and a generic 502.");
+    }
+  } finally {
+    console.warn = previousWarn;
+  }
+});
+
+Deno.test("reports provider timing without logging extracted fields", async () => {
+  const messages: unknown[][] = [];
+  const previousInfo = console.info;
+  console.info = (...args: unknown[]) => messages.push(args);
+  try {
+    const response = await handleDocumentScan(
+      request(imageRequest),
+      "caller-id",
+      dependencies(),
+    );
+    if (
+      response.status !== 200 || messages.length !== 2 ||
+      messages[0][0] !== "OCR diagnostics: provider request started." ||
+      messages[1][0] !== "OCR diagnostics: provider responded." ||
+      typeof (messages[0][1] as { preparation_ms?: unknown }).preparation_ms !==
+        "number" ||
+      typeof (messages[1][1] as { provider_ms?: unknown }).provider_ms !==
+        "number" ||
+      JSON.stringify(messages).includes("Test Customer") ||
+      JSON.stringify(messages).includes("test-secret")
+    ) {
+      throw new Error(
+        "Expected safe timing diagnostics for a successful scan.",
+      );
+    }
+  } finally {
+    console.info = previousInfo;
+  }
+});

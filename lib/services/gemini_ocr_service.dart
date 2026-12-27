@@ -195,6 +195,9 @@ class GeminiOcrService implements CustomerDocumentScanService {
     if (status == 429) {
       return 'The daily scan limit has been reached. Continue with manual entry.';
     }
+    if (status == 422) {
+      return 'The document could not be read. Enter details manually or retry.';
+    }
     return 'The scan service is unavailable. Enter details manually or retry.';
   }
 }

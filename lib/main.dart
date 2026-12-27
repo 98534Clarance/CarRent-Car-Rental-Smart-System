@@ -23,6 +23,7 @@ import 'repositories/user_profile_repository.dart';
 import 'repositories/vehicle_repository.dart';
 import 'repositories/booking_repository.dart';
 import 'repositories/customer_repository.dart';
+import 'repositories/handover_repository.dart';
 import 'services/gemini_ocr_service.dart';
 
 void main() {
@@ -69,6 +70,10 @@ class AppStartupGate extends StatelessWidget {
           Provider<BookingRepository>(
             create: (context) =>
                 SupabaseBookingRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<HandoverRepository>(
+            create: (context) =>
+                SupabaseHandoverRepository(context.read<SupabaseClient>()),
           ),
           Provider<CustomerRepository>(
             create: (context) =>

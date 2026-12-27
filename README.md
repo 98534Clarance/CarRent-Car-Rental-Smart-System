@@ -3,13 +3,23 @@
 ## Local configuration
 
 Install dependencies with `flutter pub get`. Obtain the Supabase project URL
-and anonymous or publishable client key from the team. In PowerShell, set
-`SUPABASE_URL` and `SUPABASE_ANON_KEY` as environment variables, then run:
+and anonymous or publishable client key from the team. Create
+`.env.local.json` in the project root:
+
+```json
+{
+  "SUPABASE_URL": "https://your-project.supabase.co",
+  "SUPABASE_ANON_KEY": "your-anon-or-publishable-key"
+}
+```
+
+This local file is Git-ignored. Select a device in VS Code, choose
+**CarRent (local Supabase)** in Run and Debug, and press **F5**. After changing
+the file, fully restart the app; hot reload does not update these values.
+Alternatively, run:
 
 ```powershell
-$env:SUPABASE_URL = '<project-url>'
-$env:SUPABASE_ANON_KEY = '<anonymous-or-publishable-client-key>'
-flutter run --dart-define="SUPABASE_URL=$env:SUPABASE_URL" --dart-define="SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY"
+flutter run --dart-define-from-file=.env.local.json
 ```
 
 The URL must use HTTPS, except for a local Supabase endpoint on localhost.
@@ -22,6 +32,28 @@ Gemini credentials must remain server-side. Configure the `GEMINI_API_KEY`
 secret for the `ai-document-extract` Supabase Edge Function with the Supabase
 Dashboard or `supabase secrets set GEMINI_API_KEY`. Never pass the Gemini key
 through `--dart-define` or Flutter configuration.
+
+## Customer ID OCR
+
+The customer scan screen requires explicit PDPA consent before opening the
+camera or gallery. Selecting an image starts scanning; review and confirm the
+editable results before saving. Low-confidence results and service errors use
+manual entry. The selected image is previewed until consent is withdrawn, a
+customer is saved, or the screen is closed. Android's system picker does not
+require additional app camera or storage permissions; iOS usage messages are
+configured for the camera and photo library.
+
+Deploy the `ai-document-extract` Supabase Edge Function and configure
+`GEMINI_API_KEY` as a server-side Supabase function secret (for example,
+through the Supabase dashboard). Never add it to Flutter configuration or
+source control. The caller must be an authenticated active Owner; scans are
+subject to a daily limit. Live OCR requires the deployed function, its database
+migration, a valid server-side key, and network access. The picker opens the
+system camera on Android and iOS; desktop camera capture is not configured.
+Unreadable responses fall back to manual entry. Function logs report only
+response-validation categories, provider HTTP status, and request timings or
+timeout categories, not document contents. Missing required licence details
+must be entered before saving.
 
 `AppStartup` initializes Supabase once and exposes startup state with Provider.
 It exposes loading while initialization is pending, the client on success, and

@@ -91,3 +91,47 @@ Deno.test("extracts only validated JSON from a Gemini response", () => {
     throw new Error("Expected missing Gemini output to be rejected.");
   }
 });
+
+Deno.test("accepts final JSON after a thought and across text parts", () => {
+  const json = JSON.stringify({
+    full_name: "Test Customer",
+    ic_or_passport: "TEST-ID",
+    license_number: "",
+    license_expiry: "",
+    address: "",
+    confidence_score: 0.9,
+  });
+  const result = parseGeminiPayload({
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: "not the answer" },
+          { text: json.slice(0, 20) },
+          { text: json.slice(20) },
+        ],
+      },
+    }],
+  });
+  if (!result || result.full_name !== "Test Customer") {
+    throw new Error("Expected the final response parts to be parsed.");
+  }
+});
+
+Deno.test("normalizes omitted optional fields but rejects invalid types", () => {
+  const minimal = {
+    full_name: "Test Customer",
+    ic_or_passport: "TEST-ID",
+    confidence_score: 0.9,
+  };
+  const result = parseCustomerExtraction({ ...minimal, address: null });
+  if (!result || result.license_number !== "" || result.address !== "") {
+    throw new Error("Expected missing optional fields to be empty strings.");
+  }
+  if (
+    parseCustomerExtraction({ ...minimal, license_number: 123 }) !== null ||
+    parseCustomerExtraction({ ...minimal, full_name: null }) !== null ||
+    parseCustomerExtraction({ ...minimal, confidence_score: null }) !== null
+  ) {
+    throw new Error("Expected invalid extraction fields to be rejected.");
+  }
+});
