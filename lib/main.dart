@@ -22,7 +22,9 @@ import 'repositories/create_runner_repository.dart';
 import 'repositories/user_profile_repository.dart';
 import 'repositories/vehicle_repository.dart';
 import 'repositories/booking_repository.dart';
+import 'repositories/customer_repository.dart';
 import 'repositories/handover_repository.dart';
+import 'services/gemini_ocr_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,6 +74,14 @@ class AppStartupGate extends StatelessWidget {
           Provider<HandoverRepository>(
             create: (context) =>
                 SupabaseHandoverRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<CustomerRepository>(
+            create: (context) =>
+                SupabaseCustomerRepository(context.read<SupabaseClient>()),
+          ),
+          Provider<CustomerDocumentScanService>(
+            create: (context) =>
+                GeminiOcrService(context.read<SupabaseClient>()),
           ),
         ],
         child: const CarRentApp(),
@@ -675,7 +685,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       onSaveBooking: _saveBooking,
                       onCancelBooking: _cancelBooking,
                     ),
-      const ScanCustomerScreen(),
+      if (_role == UserRole.owner)
+        ScanCustomerScreen(onCustomerSaved: _loadBookings),
       const HandoverLogScreen(),
     ];
 
@@ -707,28 +718,29 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         indicatorColor: AppColors.navPill,
         selectedIndex: _tabIndex,
         onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
             selectedIcon: Icon(Icons.dashboard),
             label: 'Home',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.directions_car_outlined),
             selectedIcon: Icon(Icons.directions_car),
             label: 'Fleet',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
             selectedIcon: Icon(Icons.calendar_month),
             label: 'Calendar',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.document_scanner_outlined),
-            selectedIcon: Icon(Icons.document_scanner),
-            label: 'Scan',
-          ),
-          NavigationDestination(
+          if (_role == UserRole.owner)
+            const NavigationDestination(
+              icon: Icon(Icons.document_scanner_outlined),
+              selectedIcon: Icon(Icons.document_scanner),
+              label: 'Scan',
+            ),
+          const NavigationDestination(
             icon: Icon(Icons.fact_check_outlined),
             selectedIcon: Icon(Icons.fact_check),
             label: 'Handover',

@@ -49,13 +49,19 @@ jobs:
           deno-version: v2.9.10
 
       - name: Check Edge Function formatting
-        run: deno fmt --check supabase/functions/create-runner
+        run: deno fmt --check supabase/functions/create-runner supabase/functions/ai-document-extract
 
       - name: Test Runner authorization
         run: deno test --no-check supabase/functions/create-runner
 
+      - name: Test document scan authorization and validation
+        run: deno test --no-check --config supabase/functions/ai-document-extract/deno.json supabase/functions/ai-document-extract
+
       - name: Type-check Runner Edge Function
         run: deno check --frozen --config supabase/functions/create-runner/deno.json supabase/functions/create-runner/index.ts
+
+      - name: Type-check document scan Edge Function
+        run: deno check --frozen --config supabase/functions/ai-document-extract/deno.json supabase/functions/ai-document-extract/index.ts
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2

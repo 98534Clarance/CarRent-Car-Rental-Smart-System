@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:carrent_smart_system/main.dart';
 import 'package:carrent_smart_system/models/user_profile.dart';
 import 'package:carrent_smart_system/repositories/auth_repository.dart';
 import 'package:carrent_smart_system/repositories/booking_repository.dart';
+import 'package:carrent_smart_system/repositories/customer_repository.dart';
 import 'package:carrent_smart_system/repositories/session_repository.dart';
 import 'package:carrent_smart_system/repositories/user_profile_repository.dart';
 import 'package:carrent_smart_system/repositories/vehicle_repository.dart';
+import 'package:carrent_smart_system/services/gemini_ocr_service.dart';
 import 'package:carrent_smart_system/screens/booking_calendar_screen.dart';
 import 'package:carrent_smart_system/screens/vehicle_list_detail_screen.dart';
 import 'package:carrent_smart_system/theme/app_theme.dart';
@@ -247,6 +250,32 @@ class _FakeBookingRepository implements BookingRepository {
   }
 }
 
+class _FakeCustomerRepository implements CustomerRepository {
+  final List<CustomerDraft> saved = [];
+
+  @override
+  Future<BookingCustomer> saveConfirmed(CustomerDraft draft) async {
+    saved.add(draft);
+    return BookingCustomer(
+        id: 'customer-${saved.length}', fullName: draft.fullName);
+  }
+}
+
+class _FakeDocumentScanService implements CustomerDocumentScanService {
+  @override
+  Future<OcrScanResult> scanCustomerId({
+    required Uint8List imageBytes,
+    required bool pdpaConsentConfirmed,
+  }) async =>
+      const OcrScanResult(
+        success: false,
+        fallbackToManual: true,
+        entryMethod: 'manual_fallback',
+        message: 'Enter details manually.',
+        durationMs: 1,
+      );
+}
+
 Widget _loginApp(
   _FakeAuthRepository authRepository, {
   Session? session,
@@ -305,6 +334,7 @@ Widget _navigationApp(
   _FakeAuthRepository? authRepository,
   _FakeVehicleRepository? vehicleRepository,
   _FakeBookingRepository? bookingRepository,
+  _FakeCustomerRepository? customerRepository,
 }) {
   return Provider<AuthRepository>.value(
     value: authRepository ?? _FakeAuthRepository(),
@@ -312,8 +342,14 @@ Widget _navigationApp(
       create: (_) => vehicleRepository ?? _FakeVehicleRepository(),
       child: Provider<BookingRepository>(
         create: (_) => bookingRepository ?? _FakeBookingRepository(),
-        child: MaterialApp(
-          home: MainNavigationShell(initialRole: role),
+        child: Provider<CustomerRepository>(
+          create: (_) => customerRepository ?? _FakeCustomerRepository(),
+          child: Provider<CustomerDocumentScanService>(
+            create: (_) => _FakeDocumentScanService(),
+            child: MaterialApp(
+              home: MainNavigationShell(initialRole: role),
+            ),
+          ),
         ),
       ),
     ),
@@ -1141,6 +1177,67 @@ void main() {
       expect(find.text('New booking'), findsNothing);
       expect(find.text('Edit'), findsNothing);
       expect(find.text('Cancel'), findsNothing);
+    });
+
+    testWidgets('Owner can open customer documents; Runner cannot',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(_navigationApp(UserRole.owner));
+      await tester.pumpAndSettle();
+      expect(find.text('Scan'), findsOneWidget);
+      await tester.tap(find.text('Scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Customer documents'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(_navigationApp(UserRole.runner));
+      await tester.pumpAndSettle();
+      expect(find.text('Scan'), findsNothing);
+      expect(find.text('Handover'), findsOneWidget);
+    });
+
+    testWidgets('Owner must confirm consent and reviewed data to save customer',
+        (WidgetTester tester) async {
+      final customers = _FakeCustomerRepository();
+      await tester.pumpWidget(
+        _navigationApp(UserRole.owner, customerRepository: customers),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scan'));
+      await tester.pumpAndSettle();
+
+      final saveButton = find.text('Review and save customer');
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(customers.saved, isEmpty);
+      expect(
+        find.text('Confirm customer consent before saving their details.'),
+        findsOneWidget,
+      );
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Test Customer');
+      await tester.enterText(fields.at(1), '900101-13-1234');
+      await tester.enterText(fields.at(2), '900101-13-1234');
+      await tester.enterText(fields.at(3), '2030-01-01');
+      await tester.enterText(fields.at(4), '+60123450000');
+      tester.testTextInput.hide();
+      await tester.pumpAndSettle();
+      final consent = find.byType(Checkbox).at(0);
+      await tester.ensureVisible(consent);
+      await tester.tap(consent);
+      final reviewed = find.byType(Checkbox).at(1);
+      await tester.ensureVisible(reviewed);
+      await tester.tap(reviewed);
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(customers.saved, hasLength(1));
+      expect(customers.saved.single.fullName, 'Test Customer');
+      expect(customers.saved.single.entryMethod, 'manual_fallback');
+      expect(customers.saved.single.ocrVerified, isFalse);
     });
   });
 }

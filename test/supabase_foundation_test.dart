@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:carrent_smart_system/config/supabase_config.dart';
 import 'package:carrent_smart_system/main.dart';
+import 'package:carrent_smart_system/repositories/handover_repository.dart';
 import 'package:carrent_smart_system/repositories/session_repository.dart';
 import 'package:carrent_smart_system/services/app_startup.dart';
 // The app currently uses Flutter's Material widgets.
@@ -205,6 +206,8 @@ void main() {
       expect(find.text('Sign in'), findsOneWidget);
       final context = tester.element(find.text('Sign in'));
       expect(context.read<SessionRepository>().currentSession, isNull);
+      expect(context.read<HandoverRepository>(),
+          isA<SupabaseHandoverRepository>());
     });
   });
 

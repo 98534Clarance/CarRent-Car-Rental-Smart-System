@@ -1,285 +1,371 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../repositories/customer_repository.dart';
 import '../services/gemini_ocr_service.dart';
 
-typedef CustomerIdScanner = Future<OcrScanResult> Function({
-  required Uint8List imageBytes,
-  required bool pdpaConsentConfirmed,
-  required SupabaseClient client,
-  required bool Function() consentStillValid,
-});
+typedef CustomerImagePicker = Future<Uint8List?> Function(ImageSource source);
 
 class ScanCustomerScreen extends StatefulWidget {
-  const ScanCustomerScreen({super.key, this.picker, this.scanner});
+  const ScanCustomerScreen({
+    super.key,
+    this.pickImage,
+    this.onCustomerSaved,
+  });
 
-  final ImagePicker? picker;
-  final CustomerIdScanner? scanner;
+  final CustomerImagePicker? pickImage;
+  final Future<void> Function()? onCustomerSaved;
 
   @override
   State<ScanCustomerScreen> createState() => _ScanCustomerScreenState();
 }
 
 class _ScanCustomerScreenState extends State<ScanCustomerScreen> {
-  static const _primary = Color(0xFF0E4D64);
-  static const _maxImageBytes = 12 * 1024 * 1024;
-  late final ImagePicker _picker = widget.picker ?? ImagePicker();
+  final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _icCtrl = TextEditingController();
   final _licNoCtrl = TextEditingController();
   final _licExpCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _addrCtrl = TextEditingController();
-
   bool _pdpaConsent = false;
-  bool _busy = false;
-  Uint8List? _imageBytes;
+  bool _dataReviewed = false;
+  bool _scanning = false;
+  bool _saving = false;
+  bool _ocrVerified = false;
+  int _consentVersion = 0;
+  MemoryImage? _previewImage;
   String _entryMethod = 'manual_fallback';
   String? _message;
-  int _consentVersion = 0;
+  bool _messageIsError = false;
 
   @override
   void dispose() {
+    _clearPreview();
     _nameCtrl.dispose();
     _icCtrl.dispose();
     _licNoCtrl.dispose();
     _licExpCtrl.dispose();
     _phoneCtrl.dispose();
     _addrCtrl.dispose();
+    GeminiOcrService.clearSessionCache();
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    if (_busy) return;
-    if (!_pdpaConsent) {
-      setState(() =>
-          _message = 'Check the consent box before choosing an ID image.');
-      return;
-    }
-    final consentVersion = _consentVersion;
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
+  Future<Uint8List?> _pickImage(ImageSource source) async {
+    final injected = widget.pickImage;
+    if (injected != null) return injected(source);
+    final file = await ImagePicker().pickImage(source: source);
+    if (file == null) return null;
     try {
-      final image =
-          await _picker.pickImage(source: source, requestFullMetadata: false);
-      if (!mounted || consentVersion != _consentVersion) return;
-      if (image == null) {
-        setState(() => _message = 'No image selected.');
-        return;
-      }
-      if (await image.length() > _maxImageBytes) {
-        if (mounted) {
-          setState(() =>
-              _message = 'Image is too large. Choose an image under 12 MB.');
-        }
-        return;
-      }
-      final bytes = await image.readAsBytes();
-      if (!mounted || consentVersion != _consentVersion) return;
-      if (bytes.length > _maxImageBytes) {
-        setState(() =>
-            _message = 'Image is too large. Choose an image under 12 MB.');
-        return;
-      }
-      if (bytes.isEmpty) {
-        setState(() =>
-            _message = 'The selected image is empty. Choose another image.');
-        return;
-      }
-      setState(() {
-        _imageBytes = bytes;
-        _entryMethod = 'manual_fallback';
-        _nameCtrl.clear();
-        _icCtrl.clear();
-        _licNoCtrl.clear();
-        _licExpCtrl.clear();
-        _addrCtrl.clear();
-        _message = 'Image selected. Select Scan ID to extract details.';
-      });
-    } on PlatformException catch (error) {
-      if (!mounted) return;
-      final code = error.code.toLowerCase();
-      setState(() {
-        _message = code.contains('denied') || code.contains('permission')
-            ? 'Permission denied. Allow camera or photo access in device settings and try again.'
-            : 'Could not open the camera or gallery. Check that it is available and try again.';
-      });
-    } catch (_) {
-      if (mounted) {
-        setState(() => _message =
-            'Could not read the image or open the picker. Try another image.');
-      }
+      return await file.readAsBytes();
     } finally {
-      if (mounted) setState(() => _busy = false);
+      await File(file.path).delete();
     }
   }
 
-  Future<void> _scan() async {
-    if (_busy || _imageBytes == null) return;
+  Future<void> _scan(ImageSource source) async {
     if (!_pdpaConsent) {
-      setState(() => _message = 'Check the consent box before scanning.');
+      setState(() {
+        _message = 'Confirm customer consent before scanning their document.';
+        _messageIsError = true;
+      });
       return;
     }
+
     final consentVersion = _consentVersion;
-    final client = context.read<SupabaseClient>();
+    try {
+      final bytes = await _pickImage(source);
+      if (bytes == null ||
+          !mounted ||
+          !_pdpaConsent ||
+          consentVersion != _consentVersion) {
+        return;
+      }
+      setState(() {
+        _clearPreview();
+        _previewImage = MemoryImage(bytes);
+        _scanning = true;
+        _message = 'Preparing a private image for Owner review…';
+        _messageIsError = false;
+      });
+      final result =
+          await context.read<CustomerDocumentScanService>().scanCustomerId(
+                imageBytes: bytes,
+                pdpaConsentConfirmed: _pdpaConsent,
+              );
+      if (!mounted) return;
+      final data = result.data;
+      if (data != null) {
+        if (data.fullName.isNotEmpty) _nameCtrl.text = data.fullName;
+        if (data.icOrPassport.isNotEmpty) _icCtrl.text = data.icOrPassport;
+        if (data.licenseNumber.isNotEmpty) {
+          _licNoCtrl.text = data.licenseNumber;
+        }
+        if (data.licenseExpiry.isNotEmpty) {
+          _licExpCtrl.text = data.licenseExpiry;
+        }
+        if (data.address.isNotEmpty) _addrCtrl.text = data.address;
+      }
+      setState(() {
+        _scanning = false;
+        _ocrVerified = result.success;
+        _dataReviewed = false;
+        _entryMethod = result.entryMethod;
+        _message = result.message;
+        _messageIsError = !result.success;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _scanning = false;
+        _ocrVerified = false;
+        _entryMethod = 'manual_fallback';
+        _message =
+            'The scan could not be completed. Enter details manually or retry.';
+        _messageIsError = true;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving || _scanning) return;
+    if (!_pdpaConsent) {
+      setState(() {
+        _message = 'Confirm customer consent before saving their details.';
+        _messageIsError = true;
+      });
+      return;
+    }
+    if (!_dataReviewed) {
+      setState(() {
+        _message = 'Review and confirm the customer details before saving.';
+        _messageIsError = true;
+      });
+      return;
+    }
+    if (!_formKey.currentState!.validate()) return;
+    final expiry = DateTime.tryParse(_licExpCtrl.text.trim());
+    if (expiry == null) return;
+
     setState(() {
-      _busy = true;
-      _entryMethod = 'manual_fallback';
+      _saving = true;
       _message = null;
     });
     try {
-      final scanner = widget.scanner ?? GeminiOcrService.scanCustomerId;
-      final result = await scanner(
-        imageBytes: _imageBytes!,
-        pdpaConsentConfirmed: true,
-        client: client,
-        consentStillValid: () =>
-            mounted && _pdpaConsent && consentVersion == _consentVersion,
-      );
-      if (!mounted || consentVersion != _consentVersion) return;
+      await context.read<CustomerRepository>().saveConfirmed(
+            CustomerDraft(
+              fullName: _nameCtrl.text,
+              icOrPassport: _icCtrl.text,
+              licenseNumber: _licNoCtrl.text,
+              licenseExpiry: expiry,
+              phone: _phoneCtrl.text,
+              address: _addrCtrl.text,
+              ocrVerified: _ocrVerified,
+              entryMethod: _entryMethod,
+            ),
+          );
+      if (!mounted) return;
+      setState(_clearForm);
+      await widget.onCustomerSaved?.call();
+      if (!mounted) return;
       setState(() {
-        _message = result.message;
-        if (result.success && result.data != null) {
-          final data = result.data!;
-          _entryMethod = 'ocr';
-          _nameCtrl.text = data.fullName;
-          _icCtrl.text = data.icOrPassport;
-          _licNoCtrl.text = data.licenseNumber;
-          _licExpCtrl.text = data.licenseExpiry;
-          _addrCtrl.text = data.address;
-        }
+        _saving = false;
+        _message =
+            'Customer saved. You can select them in the booking calendar.';
+        _messageIsError = false;
       });
-    } catch (_) {
-      if (mounted && consentVersion == _consentVersion) {
-        setState(() => _message = 'OCR failed. Enter the details manually.');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _message = error is CustomerRepositoryException
+            ? error.message
+            : 'Could not save this customer. Your form is available to retry.';
+        _messageIsError = true;
+      });
     }
+  }
+
+  void _clearForm() {
+    _clearPreview();
+    _nameCtrl.clear();
+    _icCtrl.clear();
+    _licNoCtrl.clear();
+    _licExpCtrl.clear();
+    _phoneCtrl.clear();
+    _addrCtrl.clear();
+    _ocrVerified = false;
+    _entryMethod = 'manual_fallback';
+    _dataReviewed = false;
+  }
+
+  void _clearPreview() {
+    final image = _previewImage;
+    _previewImage = null;
+    if (image != null) unawaited(image.evict());
   }
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Customer ID scan',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _pdpaConsent,
-            activeColor: _primary,
-            title:
-                const Text('Customer agreed to the PDPA personal data notice'),
-            onChanged: (value) => setState(() {
-              _pdpaConsent = value ?? false;
-              if (!_pdpaConsent) {
-                _consentVersion++;
-                _imageBytes = null;
-                _entryMethod = 'manual_fallback';
-                _message = 'Consent withdrawn. An already-sent request may '
-                    'still be processing; its result will be discarded.';
-              }
-            }),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pickImage(ImageSource.camera),
-                icon: const Icon(Icons.camera_alt_outlined),
-                label: const Text('Take photo'),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Customer documents',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 6),
+            const Text(
+              'Only an active Owner can scan or save customer details.',
+            ),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _pdpaConsent,
+              onChanged: _scanning || _saving
+                  ? null
+                  : (value) => setState(() {
+                        _pdpaConsent = value ?? false;
+                        if (!_pdpaConsent) {
+                          _consentVersion++;
+                          _clearPreview();
+                        }
+                      }),
+              title: const Text('Customer consent confirmed'),
+              subtitle: const Text(
+                'Consent is required before a document image is sent for scanning or customer details are saved.',
               ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _pickImage(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Choose from gallery'),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _dataReviewed,
+              onChanged: _saving || _scanning
+                  ? null
+                  : (value) => setState(() => _dataReviewed = value ?? false),
+              title: const Text('I reviewed and confirm these details'),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _scanning || _saving
+                      ? null
+                      : () => _scan(ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_outlined),
+                  label: const Text('Scan with camera'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _scanning || _saving
+                      ? null
+                      : () => _scan(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Choose image'),
+                ),
+              ],
+            ),
+            if (_previewImage != null) ...[
+              const SizedBox(height: 12),
+              Text('Selected document',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                height: 180,
+                child: Image(
+                  image: _previewImage!,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Selected customer document',
+                  errorBuilder: (context, error, stackTrace) =>
+                      const Center(child: Text('Image preview unavailable.')),
+                ),
               ),
             ],
-          ),
-          if (_imageBytes != null) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.memory(
-                _imageBytes!,
-                height: 180,
-                width: double.infinity,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) =>
-                    const Text('Cannot preview this image.'),
+            if (_scanning) ...[
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(),
+              const SizedBox(height: 6),
+              const Text('Scanning… manual entry remains available below.'),
+            ],
+            if (_message != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _message!,
+                style: TextStyle(
+                  color: _messageIsError
+                      ? Theme.of(context).colorScheme.error
+                      : Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            _field('Full name', _nameCtrl, requiredField: true),
+            _field('IC / Passport number', _icCtrl, requiredField: true),
+            _field('Licence number', _licNoCtrl, requiredField: true),
+            _field(
+              'Licence expiry (YYYY-MM-DD)',
+              _licExpCtrl,
+              requiredField: true,
+              validator: (value) => DateTime.tryParse(value ?? '') == null
+                  ? 'Enter a valid expiry date.'
+                  : null,
+            ),
+            _field('Phone number', _phoneCtrl, requiredField: true),
+            _field('Address', _addrCtrl, maxLines: 2),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _saving || _scanning ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: const Text('Review and save customer'),
               ),
             ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _busy ? null : _scan,
-              child: const Text('Scan ID'),
-            ),
           ],
-          if (_busy) ...[
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
-            const Text('Processing, please wait...'),
-          ],
-          if (_message != null) ...[
-            const SizedBox(height: 12),
-            Text(_message!, key: const Key('scanMessage')),
-          ],
-          const SizedBox(height: 16),
-          Text(_entryMethod == 'ocr'
-              ? 'OCR result - review and correct each field'
-              : 'Manual entry'),
-          const SizedBox(height: 8),
-          _field('Full name', _nameCtrl),
-          _field('IC / Passport number', _icCtrl),
-          _field('Licence number', _licNoCtrl),
-          _field('Licence expiry (YYYY-MM-DD)', _licExpCtrl),
-          _field('Phone', _phoneCtrl),
-          _field('Address', _addrCtrl),
-          const SizedBox(height: 12),
-          const Text('Saving customer details is not yet connected.'),
-          const SizedBox(height: 8),
-          const ElevatedButton(
-              onPressed: null, child: Text('Save unavailable')),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _field(String label, TextEditingController controller) {
+  Widget _field(
+    String label,
+    TextEditingController controller, {
+    bool requiredField = false,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 5),
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF44545F),
-              ),
-            ),
-          ),
-          TextField(
-            controller: controller,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: controller,
+        maxLines: maxLines,
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
+        onChanged: (_) {
+          if (_dataReviewed) setState(() => _dataReviewed = false);
+        },
+        validator: validator ??
+            (requiredField
+                ? (value) => value == null || value.trim().isEmpty
+                    ? 'Enter $label.'
+                    : null
+                : null),
       ),
     );
   }
