@@ -75,8 +75,19 @@ jobs:
       - name: Static analysis
         run: flutter analyze --no-fatal-infos
 
-      - name: Run automated tests
-        run: flutter test
+      - name: Run automated tests with coverage
+        run: flutter test --coverage
+
+      - name: Coverage summary
+        run: |
+          sudo apt-get update && sudo apt-get install -y lcov
+          lcov --summary coverage/lcov.info
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/lcov.info
 
       - name: Build Android APK
         run: flutter build apk --debug
